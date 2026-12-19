@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  BarChart3,
+  Bookmark,
+  Bot,
+  Check,
   CornerUpLeft,
   Download,
+  Eye,
   FileText,
   Hash,
   MessageSquare,
@@ -14,6 +19,11 @@ import {
 import { Avatar } from "./Avatar.tsx";
 import { EmojiPicker } from "./EmojiPicker.tsx";
 import { MessageContent, formatBytes, formatTimeShort, formatTimestamp } from "../lib/format.tsx";
+import {
+  getNameFontClass,
+  getNameGradientStyle,
+  resolveMemberPresentation,
+} from "../lib/profileStyle.ts";
 import type { CustomEmoji, Message, Server, UserProfile } from "../types.ts";
 
 interface MessageListProps {
@@ -28,10 +38,16 @@ interface MessageListProps {
   server: Server | null;
   emojis: CustomEmoji[];
   highlightedId: string | null;
+  bookmarkedIds?: Set<string>;
+  blockedIds?: Set<string>;
+  blurMedia?: boolean;
+  canDeleteAny?: boolean;
   onReply: (msg: Message) => void;
   onOpenThread: (msg: Message) => void;
   onReact: (messageId: string, emoji: string, isSuper?: boolean) => void;
   onPin: (messageId: string) => void;
+  onBookmark?: (messageId: string) => void;
+  onVotePoll?: (messageId: string, optionId: string) => void;
   onEdit: (messageId: string, content: string) => Promise<void>;
   onDelete: (messageId: string) => void;
   onOpenProfile: (user: UserProfile) => void;
@@ -51,10 +67,16 @@ export function MessageList({
   server,
   emojis,
   highlightedId,
+  bookmarkedIds,
+  blockedIds,
+  blurMedia = false,
+  canDeleteAny = false,
   onReply,
   onOpenThread,
   onReact,
   onPin,
+  onBookmark,
+  onVotePoll,
   onEdit,
   onDelete,
   onOpenProfile,
@@ -64,6 +86,8 @@ export function MessageList({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState("");
   const [reactionTargetId, setReactionTargetId] = useState<string | null>(null);
+  const [revealedBlocked, setRevealedBlocked] = useState<Set<string>>(new Set());
+  const [revealedMedia, setRevealedMedia] = useState<Set<string>>(new Set());
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const messagesById = new Map(messages.map((m) => [m.id, m]));
 
@@ -109,39 +133,66 @@ export function MessageList({
 
       <div className="space-y-0.5">
         {messages.map((msg, idx) => {
-          const author = usersMap.get(msg.authorId);
-          const authorName =
-            (server && author?.nicknames[server.id]) || author?.displayName || "Member";
+          const isBlockedMsg = Boolean(
+            !msg.authorOverride && blockedIds?.has(msg.authorId) && !revealedBlocked.has(msg.id),
+          );
+          if (isBlockedMsg) {
+            return (
+              <div
+                key={msg.id}
+                className="flex items-center gap-2 rounded-lg px-2 py-1 text-xs text-[var(--ink-muted)] hover:bg-[var(--bg-hover)]/35"
+              >
+                <span>Message from blocked user</span>
+                <span>·</span>
+                <button
+                  type="button"
+                  onClick={() => setRevealedBlocked((prev) => new Set(prev).add(msg.id))}
+                  className="font-medium text-[var(--ink-secondary)] hover:underline"
+                >
+                  Show anyway
+                </button>
+              </div>
+            );
+          }
+
+          const author = msg.authorOverride ? undefined : usersMap.get(msg.authorId);
+          const pres = resolveMemberPresentation(author, server?.id);
+          const authorName = msg.authorOverride?.name || pres.displayName;
+          const authorAvatar = msg.authorOverride?.avatar || pres.avatar;
           const prev = idx > 0 ? messages[idx - 1] : null;
           const isGrouped =
             Boolean(prev) &&
             !msg.replyToId &&
+            !msg.poll &&
+            !prev!.poll &&
+            !msg.authorOverride &&
+            !prev!.authorOverride &&
             prev!.authorId === msg.authorId &&
             msg.createdAt - prev!.createdAt < 5 * 60 * 1000;
           const replyTarget = msg.replyToId ? messagesById.get(msg.replyToId) : null;
           const replyAuthor = replyTarget ? usersMap.get(replyTarget.authorId) : null;
           const threadInfo = threadCounts[msg.id];
-          const canEdit = msg.authorId === meId;
-          const canDelete =
-            msg.authorId === meId || (server && server.ownerId === meId);
+          const canEdit = msg.authorId === meId && !msg.authorOverride;
+          const canDelete = msg.authorId === meId || canDeleteAny;
           const isHighlighted = highlightedId === msg.id;
+          const isBookmarked = Boolean(bookmarkedIds?.has(msg.id));
 
           return (
             <div
               key={msg.id}
               id={`msg-${msg.id}`}
-              className={`group relative rounded-lg px-2 py-1 transition-colors hover:bg-[var(--bg-hover)]/45 ${
-                isGrouped ? "" : "mt-3 pt-1.5"
+              className={`msg-row-spaced group relative rounded-lg px-2 py-1 transition-colors hover:bg-[var(--bg-hover)]/45 ${
+                isGrouped ? "" : "msg-row-head mt-3 pt-1.5"
               } ${isHighlighted ? "message-highlight" : ""}`}
             >
               {replyTarget && (
                 <div className="mb-1 flex items-center gap-2 pl-12 text-xs text-[var(--ink-muted)]">
                   <CornerUpLeft className="h-3 w-3 shrink-0" />
                   <span className="font-medium text-[var(--ink-secondary)]">
-                    @{replyAuthor?.displayName || "Member"}
+                    @{replyTarget.authorOverride?.name || replyAuthor?.displayName || "Member"}
                   </span>
                   <span className="truncate">
-                    {replyTarget.content || "Attachment"}
+                    {replyTarget.content || replyTarget.poll?.question || "Attachment"}
                   </span>
                 </div>
               )}
@@ -154,15 +205,16 @@ export function MessageList({
                 ) : (
                   <button
                     type="button"
+                    disabled={!author}
                     onClick={() => author && onOpenProfile(author)}
-                    className="mt-0.5 shrink-0 focus:outline-none"
+                    className="mt-0.5 shrink-0 focus:outline-none disabled:cursor-default"
                   >
                     <Avatar
-                      src={author?.avatar}
+                      src={authorAvatar}
                       name={authorName}
                       size="md"
-                      frame={author?.avatarFrame || "none"}
-                      status={onlineSet.has(msg.authorId) ? author?.status || "online" : "offline"}
+                      frame={author ? pres.avatarFrame : "none"}
+                      status={author && onlineSet.has(msg.authorId) ? author.status : undefined}
                     />
                   </button>
                 )}
@@ -172,15 +224,25 @@ export function MessageList({
                     <div className="mb-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                       <button
                         type="button"
+                        disabled={!author}
                         onClick={() => author && onOpenProfile(author)}
-                        className="text-[14.5px] font-semibold text-[var(--ink-primary)] hover:underline"
+                        className={`text-[14.5px] font-semibold text-[var(--ink-primary)] hover:underline disabled:cursor-default disabled:no-underline ${
+                          author ? getNameFontClass(author.nameFont) : ""
+                        }`}
+                        style={author ? getNameGradientStyle(author) : undefined}
                       >
                         {authorName}
                       </button>
+                      {msg.authorOverride?.isBot && (
+                        <span className="inline-flex items-center gap-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-[var(--accent-hover)]">
+                          <Bot className="h-3 w-3" />
+                          Bot
+                        </span>
+                      )}
                       {author?.tag && (
                         <span
                           className="text-[10.5px] font-semibold tracking-wide"
-                          style={{ color: author.themeAccent || "var(--accent-hover)" }}
+                          style={{ color: pres.accent }}
                         >
                           {author.tag}
                         </span>
@@ -192,6 +254,12 @@ export function MessageList({
                         <span className="inline-flex items-center gap-1 text-[11px] text-[var(--ink-muted)]">
                           <Pin className="h-3 w-3" />
                           Pinned
+                        </span>
+                      )}
+                      {isBookmarked && (
+                        <span className="inline-flex items-center gap-1 text-[11px] text-[var(--accent-hover)]">
+                          <Bookmark className="h-3 w-3 fill-current" />
+                          Saved
                         </span>
                       )}
                     </div>
@@ -233,25 +301,98 @@ export function MessageList({
                       </div>
                     </div>
                   ) : (
-                    <>
-                      {msg.content && (
-                        <div className="text-[var(--ink-primary)]">
-                          <MessageContent content={msg.content} />
-                          {msg.editedAt && (
-                            <span className="ml-1 text-[10px] text-[var(--ink-muted)]">
-                              (edited)
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </>
+                    msg.content && (
+                      <div className="chat-prose text-[var(--ink-primary)]">
+                        <MessageContent content={msg.content} />
+                        {msg.editedAt && (
+                          <span className="ml-1 text-[10px] text-[var(--ink-muted)]">(edited)</span>
+                        )}
+                      </div>
+                    )
                   )}
+
+                  {msg.poll && (() => {
+                    const totalVotes = msg.poll.options.reduce((sum, o) => sum + o.voterIds.length, 0);
+                    const expired = Boolean(msg.poll.expiresAt && msg.poll.expiresAt <= Date.now());
+                    return (
+                      <div className="mt-2 max-w-md rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5">
+                        <div className="mb-2.5 flex items-start gap-2">
+                          <BarChart3 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-hover)]" />
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-semibold text-[var(--ink-primary)]">
+                              {msg.poll.question}
+                            </p>
+                            <p className="mt-0.5 text-[11px] text-[var(--ink-muted)] tabular-nums">
+                              {totalVotes} vote{totalVotes === 1 ? "" : "s"}
+                              {" · "}
+                              {msg.poll.multiSelect ? "Multi-select" : "Single choice"}
+                              {msg.poll.expiresAt && (
+                                <>
+                                  {" · "}
+                                  {expired
+                                    ? "Closed"
+                                    : `Closes ${formatTimestamp(msg.poll.expiresAt)}`}
+                                </>
+                              )}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="space-y-1.5">
+                          {msg.poll.options.map((opt) => {
+                            const voted = opt.voterIds.includes(meId);
+                            const pct = totalVotes > 0 ? Math.round((opt.voterIds.length / totalVotes) * 100) : 0;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                disabled={expired || !onVotePoll}
+                                onClick={() => onVotePoll?.(msg.id, opt.id)}
+                                className={`relative w-full overflow-hidden rounded-lg border px-3 py-2 text-left text-xs transition disabled:cursor-default ${
+                                  voted
+                                    ? "border-[var(--accent)]/70 bg-[var(--bg-main)]"
+                                    : "border-[var(--border-subtle)] bg-[var(--bg-main)]/70 hover:border-[var(--border-strong)]"
+                                }`}
+                              >
+                                <div
+                                  className="pointer-events-none absolute inset-y-0 left-0 bg-[var(--accent)]/18 transition-all"
+                                  style={{ width: `${pct}%` }}
+                                />
+                                <div className="relative flex items-center justify-between gap-2">
+                                  <span className="flex items-center gap-1.5 font-medium text-[var(--ink-primary)]">
+                                    {voted && <Check className="h-3.5 w-3.5 text-[var(--accent-hover)]" />}
+                                    <span>{opt.text}</span>
+                                  </span>
+                                  <span className="font-mono text-[11px] tabular-nums text-[var(--ink-secondary)]">
+                                    {opt.voterIds.length} ({pct}%)
+                                  </span>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   {msg.attachments.length > 0 && (
                     <div className="mt-2 flex flex-wrap gap-2.5">
                       {msg.attachments.map((att) => {
+                        const shouldBlur = blurMedia && (att.kind === "image" || att.kind === "video") && !revealedMedia.has(att.id);
                         if (att.kind === "image") {
-                          return (
+                          return shouldBlur ? (
+                            <button
+                              key={att.id}
+                              type="button"
+                              onClick={() => setRevealedMedia((prev) => new Set(prev).add(att.id))}
+                              className="relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-rail)]"
+                            >
+                              <img src={att.url} alt={att.name} className="max-h-72 max-w-sm object-contain blur-xl" />
+                              <span className="absolute inset-0 flex items-center justify-center gap-1.5 bg-black/35 text-xs font-medium text-white">
+                                <Eye className="h-4 w-4" />
+                                Click to reveal image
+                              </span>
+                            </button>
+                          ) : (
                             <a
                               key={att.id}
                               href={att.url}
@@ -259,16 +400,22 @@ export function MessageList({
                               rel="noopener noreferrer"
                               className="overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-rail)]"
                             >
-                              <img
-                                src={att.url}
-                                alt={att.name}
-                                className="max-h-72 max-w-sm object-contain"
-                              />
+                              <img src={att.url} alt={att.name} className="max-h-72 max-w-sm object-contain" />
                             </a>
                           );
                         }
                         if (att.kind === "video") {
-                          return (
+                          return shouldBlur ? (
+                            <button
+                              key={att.id}
+                              type="button"
+                              onClick={() => setRevealedMedia((prev) => new Set(prev).add(att.id))}
+                              className="flex h-36 w-64 items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                            >
+                              <Eye className="h-4 w-4" />
+                              Click to reveal video
+                            </button>
+                          ) : (
                             <video
                               key={att.id}
                               src={att.url}
@@ -392,6 +539,18 @@ export function MessageList({
                       <MessageSquare className="h-3.5 w-3.5" />
                     </button>
                   </>
+                )}
+                {onBookmark && (
+                  <button
+                    type="button"
+                    title={isBookmarked ? "Remove bookmark" : "Bookmark message"}
+                    onClick={() => onBookmark(msg.id)}
+                    className={`rounded-md p-1.5 hover:bg-[var(--bg-hover)] ${
+                      isBookmarked ? "text-[var(--accent-hover)]" : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                    }`}
+                  >
+                    <Bookmark className={`h-3.5 w-3.5 ${isBookmarked ? "fill-current" : ""}`} />
+                  </button>
                 )}
                 <button
                   type="button"

@@ -146,6 +146,8 @@ export function attachWebSocketServer(server: HttpServer): void {
       if (type === "typing") {
         const channelId = typeof payload["channelId"] === "string" ? payload["channelId"] : "";
         if (!channelId || !canAccessChannel(client.userId, channelId)) return;
+        const sender = getUser(client.userId);
+        if (sender && sender.settings?.privacy?.showTyping === false) return;
         broadcastToChannel(channelId, "typing:update", {
           channelId,
           userId: client.userId,

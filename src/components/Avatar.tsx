@@ -20,11 +20,15 @@ const SIZE_MAP = {
 
 const FRAME_MAP: Record<AvatarFrame, string> = {
   none: "",
-  cobalt: "ring-2 ring-[#5b73e8]/80 ring-offset-2 ring-offset-[var(--bg-sidebar)]",
+  cobalt: "ring-2 ring-[#5b73e8]/85 ring-offset-2 ring-offset-[var(--bg-sidebar)]",
   copper: "ring-2 ring-[#d48255]/85 ring-offset-2 ring-offset-[var(--bg-sidebar)]",
   forest: "ring-2 ring-[#3ea37f]/85 ring-offset-2 ring-offset-[var(--bg-sidebar)]",
   aurora: "ring-2 ring-[#5eb8c4]/85 ring-offset-2 ring-offset-[var(--bg-sidebar)]",
   monolith: "ring-2 ring-[#c5ccd9]/80 ring-offset-2 ring-offset-[var(--bg-sidebar)]",
+  rose: "ring-2 ring-[#e06c88]/85 ring-offset-2 ring-offset-[var(--bg-sidebar)]",
+  amber: "ring-2 ring-[#e0a63b]/90 ring-offset-2 ring-offset-[var(--bg-sidebar)]",
+  prism: "ring-2 ring-[#9b7bf7]/90 ring-offset-2 ring-offset-[var(--bg-sidebar)]",
+  obsidian: "ring-2 ring-[#566078]/90 ring-offset-2 ring-offset-[var(--bg-sidebar)]",
 };
 
 const STATUS_COLOR: Record<PresenceStatus, string> = {

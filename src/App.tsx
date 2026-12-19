@@ -3,9 +3,11 @@ import { Loader2 } from "lucide-react";
 import { AuthView } from "./components/AuthView.tsx";
 import { Workspace } from "./components/Workspace.tsx";
 import type {
+  AuthSource,
   AuthStatusResponse,
   CompiwerDevice,
   CompiwerIdentity,
+  PasskeySummary,
   PendingLogin,
 } from "./types.ts";
 
@@ -15,8 +17,10 @@ export default function App() {
   const [accountsUrl, setAccountsUrl] = useState("https://accounts.compiwer.ai");
   const [providers, setProviders] = useState<string[]>([]);
   const [signedIn, setSignedIn] = useState(false);
+  const [authSource, setAuthSource] = useState<AuthSource>("compiwer");
   const [identities, setIdentities] = useState<CompiwerIdentity[]>([]);
   const [devices, setDevices] = useState<CompiwerDevice[]>([]);
+  const [passkeys, setPasskeys] = useState<PasskeySummary[]>([]);
   const [pendingLogin, setPendingLogin] = useState<PendingLogin | null>(null);
   const [starting, setStarting] = useState(false);
   const [popupBlocked, setPopupBlocked] = useState(false);
@@ -34,8 +38,10 @@ export default function App() {
       setAccountsUrl(data.accountsUrl || "https://accounts.compiwer.ai");
       setProviders(data.providers || []);
       setSignedIn(Boolean(data.signedIn));
+      setAuthSource(data.authSource || "compiwer");
       setIdentities(data.identities || []);
       setDevices(data.devices || []);
+      setPasskeys(data.passkeys || []);
       setPendingLogin(data.pendingLogin);
       if (data.pendingLogin) {
         setSecondsRemaining(
@@ -95,9 +101,11 @@ export default function App() {
 
         if (data.status === "done") {
           setSignedIn(true);
+          setAuthSource("compiwer");
           setIdentities(data.identities || []);
           setDevices(data.devices || []);
           setError(null);
+          void fetchStatus();
         } else if (data.status === "linked") {
           setError(null);
           await fetchStatus();
@@ -195,6 +203,7 @@ export default function App() {
     setSignedIn(false);
     setIdentities([]);
     setDevices([]);
+    setPasskeys([]);
     setPendingLogin(null);
   }, []);
 
@@ -210,6 +219,7 @@ export default function App() {
         setSignedIn(false);
         setIdentities([]);
         setDevices([]);
+        setPasskeys([]);
       } else {
         await fetchStatus();
       }
@@ -228,8 +238,10 @@ export default function App() {
   if (signedIn) {
     return (
       <Workspace
+        authSource={authSource}
         identities={identities}
         devices={devices}
+        initialPasskeys={passkeys}
         onLogout={() => void handleLogout()}
         onRevokeDevice={handleRevokeDevice}
       />
@@ -249,6 +261,7 @@ export default function App() {
       onStartLogin={(provider) => void startLogin(provider)}
       onCancelLogin={() => void handleCancelLogin()}
       onRetryCheck={() => void fetchStatus()}
+      onAuthenticated={() => void fetchStatus()}
     />
   );
 }

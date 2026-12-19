@@ -23,9 +23,12 @@ export interface PendingLoginEntry {
   expiresAt: number;
 }
 
+export type SessionAuthType = "compiwer" | "local" | "passkey";
+
 export interface SessionEntry {
   token: string;
   deviceId: string;
+  authType: SessionAuthType;
   operonUserId?: string;
   expiresAt: number;
 }
@@ -185,12 +188,18 @@ export function deletePendingLogin(loginId: string | undefined): void {
   if (loginId) pendingLogins.delete(loginId);
 }
 
-export function createSession(token: string, deviceId: string, operonUserId?: string): string {
+export function createSession(
+  token: string,
+  deviceId: string,
+  operonUserId?: string,
+  authType: SessionAuthType = "compiwer",
+): string {
   pruneMap(sessions, MAX_SESSIONS);
   const sessionId = crypto.randomBytes(32).toString("hex");
   sessions.set(sessionId, {
     token,
     deviceId,
+    authType,
     operonUserId,
     expiresAt: Date.now() + SESSION_TTL_MS,
   });
