@@ -26,6 +26,7 @@ export interface PendingLoginEntry {
 export interface SessionEntry {
   token: string;
   deviceId: string;
+  operonUserId?: string;
   expiresAt: number;
 }
 
@@ -184,15 +185,24 @@ export function deletePendingLogin(loginId: string | undefined): void {
   if (loginId) pendingLogins.delete(loginId);
 }
 
-export function createSession(token: string, deviceId: string): string {
+export function createSession(token: string, deviceId: string, operonUserId?: string): string {
   pruneMap(sessions, MAX_SESSIONS);
   const sessionId = crypto.randomBytes(32).toString("hex");
   sessions.set(sessionId, {
     token,
     deviceId,
+    operonUserId,
     expiresAt: Date.now() + SESSION_TTL_MS,
   });
   return sessionId;
+}
+
+export function setSessionOperonUser(sessionId: string | undefined, operonUserId: string): void {
+  if (!sessionId) return;
+  const entry = sessions.get(sessionId);
+  if (entry) {
+    entry.operonUserId = operonUserId;
+  }
 }
 
 export function getSession(sessionId: string | undefined): SessionEntry | null {

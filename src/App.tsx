@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { AuthView } from "./components/AuthView.tsx";
-import { AccountView } from "./components/AccountView.tsx";
+import { Workspace } from "./components/Workspace.tsx";
 import type {
   AuthStatusResponse,
   CompiwerDevice,
   CompiwerIdentity,
-  CompiwerUser,
   PendingLogin,
 } from "./types.ts";
 
@@ -16,12 +15,10 @@ export default function App() {
   const [accountsUrl, setAccountsUrl] = useState("https://accounts.compiwer.ai");
   const [providers, setProviders] = useState<string[]>([]);
   const [signedIn, setSignedIn] = useState(false);
-  const [user, setUser] = useState<CompiwerUser | null>(null);
   const [identities, setIdentities] = useState<CompiwerIdentity[]>([]);
   const [devices, setDevices] = useState<CompiwerDevice[]>([]);
   const [pendingLogin, setPendingLogin] = useState<PendingLogin | null>(null);
   const [starting, setStarting] = useState(false);
-  const [busyAction, setBusyAction] = useState<string | null>(null);
   const [popupBlocked, setPopupBlocked] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [secondsRemaining, setSecondsRemaining] = useState(0);
@@ -37,7 +34,6 @@ export default function App() {
       setAccountsUrl(data.accountsUrl || "https://accounts.compiwer.ai");
       setProviders(data.providers || []);
       setSignedIn(Boolean(data.signedIn));
-      setUser(data.user);
       setIdentities(data.identities || []);
       setDevices(data.devices || []);
       setPendingLogin(data.pendingLogin);
@@ -57,7 +53,6 @@ export default function App() {
     void fetchStatus();
   }, [fetchStatus]);
 
-  // Countdown timer for pending login
   useEffect(() => {
     if (!pendingLogin) {
       setSecondsRemaining(0);
@@ -73,7 +68,6 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [pendingLogin]);
 
-  // Poll server while user finishes signing in at accounts.compiwer.ai
   useEffect(() => {
     if (!pendingLogin) return;
     let cancelled = false;
@@ -88,7 +82,6 @@ export default function App() {
         const data = (await resp.json()) as {
           status?: string;
           message?: string;
-          user?: CompiwerUser | null;
           identities?: CompiwerIdentity[];
           devices?: CompiwerDevice[];
         };
@@ -102,7 +95,6 @@ export default function App() {
 
         if (data.status === "done") {
           setSignedIn(true);
-          setUser(data.user ?? null);
           setIdentities(data.identities || []);
           setDevices(data.devices || []);
           setError(null);
@@ -130,62 +122,54 @@ export default function App() {
     };
   }, [pendingLogin, fetchStatus]);
 
-  const startLogin = useCallback(
-    async (provider: "" | "discord" | "github", link = false) => {
-      setError(null);
-      setPopupBlocked(false);
-      if (link) {
-        setBusyAction(`link:${provider}`);
+  const startLogin = useCallback(async (provider: "" | "discord" | "github") => {
+    setError(null);
+    setPopupBlocked(false);
+    setStarting(true);
+
+    try {
+      const resp = await fetch("/api/auth/start", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider, link: false }),
+      });
+      const data = (await resp.json().catch(() => ({}))) as Partial<PendingLogin> & {
+        error?: string;
+      };
+      if (!resp.ok || !data.url || !data.loginId) {
+        throw new Error(data.error || "Could not start sign-in.");
+      }
+
+      const nextPending: PendingLogin = {
+        loginId: data.loginId,
+        url: data.url,
+        provider: data.provider || "",
+        link: Boolean(data.link),
+        interval: data.interval || 2,
+        expiresAt: data.expiresAt || Date.now() + 10 * 60 * 1000,
+      };
+      setPendingLogin(nextPending);
+      setSecondsRemaining(
+        Math.max(0, Math.floor((nextPending.expiresAt - Date.now()) / 1000)),
+      );
+
+      const popup = window.open(
+        nextPending.url,
+        "compiwer_login",
+        "width=480,height=680",
+      );
+      if (!popup) {
+        setPopupBlocked(true);
       } else {
-        setStarting(true);
+        popupRef.current = popup;
       }
-
-      try {
-        const resp = await fetch("/api/auth/start", {
-          method: "POST",
-          credentials: "include",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ provider, link }),
-        });
-        const data = (await resp.json().catch(() => ({}))) as Partial<PendingLogin> & {
-          error?: string;
-        };
-        if (!resp.ok || !data.url || !data.loginId) {
-          throw new Error(data.error || "Could not start sign-in.");
-        }
-
-        const nextPending: PendingLogin = {
-          loginId: data.loginId,
-          url: data.url,
-          provider: data.provider || "",
-          link: Boolean(data.link),
-          interval: data.interval || 2,
-          expiresAt: data.expiresAt || Date.now() + 10 * 60 * 1000,
-        };
-        setPendingLogin(nextPending);
-        setSecondsRemaining(
-          Math.max(0, Math.floor((nextPending.expiresAt - Date.now()) / 1000)),
-        );
-
-        const popup = window.open(
-          nextPending.url,
-          "compiwer_login",
-          "width=480,height=680",
-        );
-        if (!popup) {
-          setPopupBlocked(true);
-        } else {
-          popupRef.current = popup;
-        }
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Could not start sign-in.");
-      } finally {
-        setStarting(false);
-        setBusyAction(null);
-      }
-    },
-    [],
-  );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not start sign-in.");
+    } finally {
+      setStarting(false);
+    }
+  }, []);
 
   const handleCancelLogin = useCallback(async () => {
     popupRef.current?.close();
@@ -204,72 +188,30 @@ export default function App() {
   }, []);
 
   const handleLogout = useCallback(async () => {
-    setBusyAction("logout");
-    setError(null);
-    try {
-      await fetch("/api/auth/logout", {
-        method: "POST",
-        credentials: "include",
-      });
-      setSignedIn(false);
-      setUser(null);
-      setIdentities([]);
-      setDevices([]);
-      setPendingLogin(null);
-    } catch {
-      setError("Could not sign out cleanly. Please try again.");
-    } finally {
-      setBusyAction(null);
-    }
+    await fetch("/api/auth/logout", {
+      method: "POST",
+      credentials: "include",
+    });
+    setSignedIn(false);
+    setIdentities([]);
+    setDevices([]);
+    setPendingLogin(null);
   }, []);
-
-  const handleUnlinkProvider = useCallback(
-    async (provider: string) => {
-      setBusyAction(`unlink:${provider}`);
-      setError(null);
-      try {
-        const resp = await fetch(`/api/auth/identities/${encodeURIComponent(provider)}`, {
-          method: "DELETE",
-          credentials: "include",
-        });
-        const data = (await resp.json().catch(() => ({}))) as { error?: string };
-        if (!resp.ok) throw new Error(data.error || "Could not unlink provider.");
-        await fetchStatus();
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Could not unlink provider.");
-      } finally {
-        setBusyAction(null);
-      }
-    },
-    [fetchStatus],
-  );
 
   const handleRevokeDevice = useCallback(
     async (deviceId: string) => {
-      setBusyAction(`revoke:${deviceId}`);
-      setError(null);
-      try {
-        const resp = await fetch(`/api/auth/devices/${encodeURIComponent(deviceId)}/revoke`, {
-          method: "POST",
-          credentials: "include",
-        });
-        const data = (await resp.json().catch(() => ({}))) as {
-          error?: string;
-          revokedCurrent?: boolean;
-        };
-        if (!resp.ok) throw new Error(data.error || "Could not revoke device.");
-        if (data.revokedCurrent) {
-          setSignedIn(false);
-          setUser(null);
-          setIdentities([]);
-          setDevices([]);
-        } else {
-          await fetchStatus();
-        }
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Could not revoke device.");
-      } finally {
-        setBusyAction(null);
+      const resp = await fetch(`/api/auth/devices/${encodeURIComponent(deviceId)}/revoke`, {
+        method: "POST",
+        credentials: "include",
+      });
+      if (!resp.ok) return;
+      const data = (await resp.json().catch(() => ({}))) as { revokedCurrent?: boolean };
+      if (data.revokedCurrent) {
+        setSignedIn(false);
+        setIdentities([]);
+        setDevices([]);
+      } else {
+        await fetchStatus();
       }
     },
     [fetchStatus],
@@ -278,26 +220,18 @@ export default function App() {
   if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#0d0f14]">
-        <Loader2 className="h-6 w-6 animate-spin text-[#7b96ff]" />
+        <Loader2 className="h-6 w-6 animate-spin text-[#5b73e8]" />
       </div>
     );
   }
 
   if (signedIn) {
     return (
-      <AccountView
-        user={user}
+      <Workspace
         identities={identities}
         devices={devices}
-        availableProviders={providers}
-        pendingLogin={pendingLogin}
-        busyAction={busyAction}
-        error={error}
         onLogout={() => void handleLogout()}
-        onLinkProvider={(provider) => void startLogin(provider, true)}
-        onCancelLogin={() => void handleCancelLogin()}
-        onUnlinkProvider={(provider) => void handleUnlinkProvider(provider)}
-        onRevokeDevice={(deviceId) => void handleRevokeDevice(deviceId)}
+        onRevokeDevice={handleRevokeDevice}
       />
     );
   }
@@ -312,7 +246,7 @@ export default function App() {
       error={error}
       popupBlocked={popupBlocked}
       secondsRemaining={secondsRemaining}
-      onStartLogin={(provider) => void startLogin(provider, false)}
+      onStartLogin={(provider) => void startLogin(provider)}
       onCancelLogin={() => void handleCancelLogin()}
       onRetryCheck={() => void fetchStatus()}
     />
