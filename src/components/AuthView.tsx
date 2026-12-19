@@ -17,6 +17,7 @@ interface AuthViewProps {
   onCancelLogin: () => void;
   onRetryCheck: () => void;
   onAuthenticated: () => void;
+  directFallback?: boolean;
 }
 
 type AuthTab = "compiwer" | "local" | "passkey";
@@ -65,6 +66,7 @@ export function AuthView({
   onCancelLogin,
   onRetryCheck,
   onAuthenticated,
+  directFallback = false,
 }: AuthViewProps) {
   const [tab, setTab] = useState<AuthTab>("compiwer");
   const [localMode, setLocalMode] = useState<"login" | "register">("login");
@@ -122,7 +124,8 @@ export function AuthView({
     onAuthenticated();
   };
 
-  const shownError = tab === "local" ? localError : tab === "passkey" ? passkeyError : error;
+  const activeTab: AuthTab = directFallback ? "compiwer" : tab;
+  const shownError = activeTab === "local" ? localError : activeTab === "passkey" ? passkeyError : error;
 
   return (
     <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#0d0f14] px-5 py-10">
@@ -151,7 +154,7 @@ export function AuthView({
           </p>
         </div>
 
-        {!pendingLogin && (
+        {!pendingLogin && !directFallback && (
           <div className="mb-5 grid grid-cols-3 rounded-xl border border-[#232834] bg-[#0f1218] p-1 text-xs font-medium">
             {(
               [
@@ -226,7 +229,7 @@ export function AuthView({
               <span>Cancel</span>
             </button>
           </div>
-        ) : tab === "compiwer" ? (
+        ) : activeTab === "compiwer" ? (
           <div className="space-y-3">
             <button
               type="button"
@@ -286,7 +289,7 @@ export function AuthView({
               </div>
             )}
           </div>
-        ) : tab === "local" ? (
+        ) : activeTab === "local" ? (
           <form onSubmit={(e) => void submitLocal(e)} className="space-y-3">
             <div className="flex items-center justify-between text-xs">
               <span className="font-medium text-[#d3d9e6]">

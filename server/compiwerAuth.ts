@@ -94,13 +94,14 @@ export function getExpectedOrigins(forwardedHost?: string, hostHeader?: string):
   if (appUrl && appUrl !== "MY_APP_URL") {
     try {
       origins.add(new URL(appUrl).origin);
-      return origins;
     } catch {
-      // Fall through to forwarded host check if APP_URL is malformed
+      // Ignore malformed APP_URL
     }
   }
-  const host = (forwardedHost || hostHeader || "").split(",")[0]?.trim();
-  if (host) {
+  const hostCandidates = [forwardedHost, hostHeader];
+  for (const raw of hostCandidates) {
+    const host = (raw || "").split(",")[0]?.trim();
+    if (!host || !/^[a-zA-Z0-9.-]+(?::\d{1,5})?$/.test(host)) continue;
     origins.add(`https://${host}`);
     if (host.startsWith("localhost") || host.startsWith("127.0.0.1")) {
       origins.add(`http://${host}`);
