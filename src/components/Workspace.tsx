@@ -1,32 +1,51 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   Archive,
+  AtSign,
+  BadgeCheck,
   BarChart3,
   Bell,
   Bookmark,
+  ChevronDown,
+  ChevronRight,
   Clock,
   Compass,
   Copy,
+  Crown,
+  FileText,
+  FlaskConical,
+  Gamepad2,
   Hash,
   Headphones,
   HeadphoneOff,
+  HelpCircle,
+  Home,
+  LifeBuoy,
   Loader2,
   Lock,
+  MailCheck,
   Menu,
   MessageSquare,
   MessageSquareText,
   Mic,
   MicOff,
+  PanelLeft,
   Paperclip,
   Pin,
   Plus,
   Search,
   SendHorizontal,
   Settings,
+  Shield,
+  ShoppingBag,
   Slash,
   Smile,
+  Sparkles,
   Trash2,
+  Trophy,
   Unlock,
+  UserPlus,
   Users,
   Volume2,
   X,
@@ -40,11 +59,32 @@ import { ProfilePopout } from "./ProfilePopout.tsx";
 import { SearchPanel } from "./SearchPanel.tsx";
 import { SettingsModal } from "./SettingsModal.tsx";
 import { VoiceRoom } from "./VoiceRoom.tsx";
+import { StartupSplash } from "./StartupSplash.tsx";
+import { CommandPalette } from "./CommandPalette.tsx";
+import { HomeDashboard } from "./HomeDashboard.tsx";
+import { GamingHubView, SocialFeedView } from "./SocialAndGamingViews.tsx";
+import {
+  CreatorDashboardView,
+  InfoPagesModal,
+  LabsView,
+  SupportTicketsModal,
+} from "./V3HubViews.tsx";
+import { OfflineIndicator, PWAInstallButton, useOnlineStatus } from "./PWAControls.tsx";
+import {
+  FriendsModal,
+  NotificationsModal,
+  QuestsModal,
+  ShopModal,
+} from "./CommunityHubs.tsx";
+import {
+  ModApplicationModal,
+  ReportModal,
+  StaffDashboardModal,
+} from "./GovernanceModals.tsx";
 import {
   CreateChannelModal,
   DiscoveryModal,
   PollBuilderModal,
-  QuickSwitcherModal,
   ScheduleMessageModal,
   ServerCreateJoinModal,
   ServerSettingsModal,
@@ -59,11 +99,13 @@ import {
   playTone,
   resolveMemberPresentation,
 } from "../lib/profileStyle.ts";
-import { playSoundboardEffect } from "../lib/sounds.ts";
+import { playRingtone, playSoundboardEffect } from "../lib/sounds.ts";
 import {
   DEFAULT_KEYBINDS,
+  type AppTheme,
   type Attachment,
   type AuthSource,
+  type BackendStatusInfo,
   type BookmarkedMessage,
   type BootstrapResponse,
   type Channel,
@@ -73,14 +115,23 @@ import {
   type CustomEmoji,
   type DirectMessageChannel,
   type FreeBanner,
+  type FriendEntry,
   type MentionItem,
   type Message,
+  type ModeratorApplication,
+  type NotificationItem,
   type PasskeySummary,
+  type PlatformAnnouncement,
+  type PlatformConfig,
   type PollData,
+  type QuestDef,
+  type ReportTargetType,
   type ScheduledMessage,
   type SearchResult,
   type Server,
+  type ShopItem,
   type UserProfile,
+  type UserV3Extras,
   type VoiceParticipant,
 } from "../types.ts";
 
@@ -159,15 +210,67 @@ export function Workspace({
   ]);
   const [bookmarks, setBookmarks] = useState<BookmarkedMessage[]>([]);
   const [scheduledMessages, setScheduledMessages] = useState<ScheduledMessage[]>([]);
+  const [friends, setFriends] = useState<FriendEntry[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [shopItems, setShopItems] = useState<ShopItem[]>([]);
+  const [quests, setQuests] = useState<QuestDef[]>([]);
+  const [myApplications, setMyApplications] = useState<ModeratorApplication[]>([]);
+  const [backendStatus, setBackendStatus] = useState<BackendStatusInfo>({
+    mode: "local-persistent",
+    supabaseConfigured: false,
+    ownerEnvConfigured: false,
+    ownerClaimed: false,
+    schemaPath: "supabase/schema.sql",
+  });
   const [passkeys, setPasskeys] = useState<PasskeySummary[]>(initialPasskeys);
   const [onlineUserIds, setOnlineUserIds] = useState<string[]>([]);
   const [voiceParticipants, setVoiceParticipants] = useState<VoiceParticipant[]>([]);
 
+  // V3 states
+  const [announcements, setAnnouncements] = useState<PlatformAnnouncement[]>([]);
+  const [platformConfig, setPlatformConfig] = useState<PlatformConfig>({
+    maintenanceMode: false,
+    maintenanceMessage: "",
+    featureFlags: {},
+  });
+  const [dailyClaim, setDailyClaim] = useState<{
+    lastClaimDate: string;
+    streak: number;
+    canClaimToday: boolean;
+  }>({ lastClaimDate: "", streak: 0, canClaimToday: true });
+  const [followingIds, setFollowingIds] = useState<string[]>([]);
+  const [savedPostIds, setSavedPostIds] = useState<string[]>([]);
+  const [userExtras, setUserExtras] = useState<UserV3Extras>({
+    favoriteGames: [],
+    gamingStatus: "",
+    robloxUrl: "",
+    profileMusicTitle: "",
+    customProfileSlug: "",
+    creatorVerified: false,
+    creatorApplied: false,
+    customAccent: "",
+    customBg: "",
+    animationIntensity: "full",
+  });
+  const isOnlineNet = useOnlineStatus();
+
   // Active navigation
-  const [viewMode, setViewMode] = useState<"server" | "dm">("server");
+  const [viewMode, setViewMode] = useState<
+    "home" | "server" | "dm" | "social" | "gaming" | "labs" | "creator"
+  >("home");
   const [activeServerId, setActiveServerId] = useState<string | null>(null);
   const [activeChannelId, setActiveChannelId] = useState<string | null>(null);
   const [activeDmId, setActiveDmId] = useState<string | null>(null);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [rightPanelWidth, setRightPanelWidth] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem("operon_right_panel_width"));
+      if (Number.isFinite(saved) && saved >= 220 && saved <= 420) return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 240;
+  });
 
   // Messages for active channel / DM
   const [messages, setMessages] = useState<Message[]>([]);
@@ -199,6 +302,32 @@ export function Workspace({
   const [showQuickSwitcher, setShowQuickSwitcher] = useState(false);
   const [showPollBuilder, setShowPollBuilder] = useState(false);
   const [showScheduleModal, setShowScheduleModal] = useState(false);
+  const [showFriends, setShowFriends] = useState(false);
+  const [showShop, setShowShop] = useState(false);
+  const [showQuests, setShowQuests] = useState(false);
+  const [showNotifications, setShowNotifications] = useState(false);
+  const [showStaffDashboard, setShowStaffDashboard] = useState(false);
+  const [showModApp, setShowModApp] = useState(false);
+  const [showSupport, setShowSupport] = useState(false);
+  const [showInfo, setShowInfo] = useState(false);
+  const [openCategory, setOpenCategory] = useState<
+    "hub" | "chat" | "communities" | "rewards" | "system" | null
+  >(null);
+  const [collapsedCategories, setCollapsedCategories] = useState<Record<string, boolean>>({});
+  const categoryFlyoutRef = useRef<HTMLDivElement | null>(null);
+  const [reportTarget, setReportTarget] = useState<{
+    targetType: ReportTargetType;
+    targetId: string;
+    targetUserId?: string | null;
+    channelId?: string | null;
+    targetLabel: string;
+  } | null>(null);
+  const [showStartupSplash, setShowStartupSplash] = useState(false);
+  const [verifyDismissed, setVerifyDismissed] = useState(false);
+  const [verifyCodeInput, setVerifyCodeInput] = useState("");
+  const [verifyShowCode, setVerifyShowCode] = useState(false);
+  const [verifyPreviewCode, setVerifyPreviewCode] = useState<string | null>(null);
+  const [verifyBusy, setVerifyBusy] = useState(false);
   const [profileTarget, setProfileTarget] = useState<UserProfile | null>(null);
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -210,7 +339,9 @@ export function Workspace({
   const activeChannelIdRef = useRef<string | null>(null);
   const activeThreadRootRef = useRef<string | null>(null);
   const meRef = useRef<UserProfile | null>(null);
-  const viewModeRef = useRef<"server" | "dm">("server");
+  const viewModeRef = useRef<
+    "home" | "server" | "dm" | "social" | "gaming" | "labs" | "creator"
+  >("home");
 
   activeChannelIdRef.current = currentTargetChannelId;
   activeThreadRootRef.current = activeThreadRoot?.id || null;
@@ -291,16 +422,30 @@ export function Workspace({
     window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2800);
   }, []);
 
-  // Apply chosen theme to <html>
+  // Apply chosen theme & custom overrides to <html>
   useEffect(() => {
-    const theme = me?.appTheme || "obsidian";
-    document.documentElement.setAttribute("data-theme", theme);
-    if (theme === "daylight") {
-      document.documentElement.classList.remove("dark");
+    const theme = me?.appTheme || "operon";
+    const root = document.documentElement;
+    root.setAttribute("data-theme", theme);
+    if (theme === "daylight" || theme === "arctic" || theme === "frost") {
+      root.classList.remove("dark");
     } else {
-      document.documentElement.classList.add("dark");
+      root.classList.add("dark");
     }
-  }, [me?.appTheme]);
+    if (userExtras.customAccent) {
+      root.style.setProperty("--accent", userExtras.customAccent);
+      root.style.setProperty("--accent-hover", userExtras.customAccent);
+    } else {
+      root.style.removeProperty("--accent");
+      root.style.removeProperty("--accent-hover");
+    }
+    if (userExtras.customBg) {
+      root.style.setProperty("--bg-main", userExtras.customBg);
+    } else {
+      root.style.removeProperty("--bg-main");
+    }
+    root.setAttribute("data-motion", userExtras.animationIntensity || "full");
+  }, [me?.appTheme, userExtras.customAccent, userExtras.customBg, userExtras.animationIntensity]);
 
   // Apply accessibility preferences to <html>
   useEffect(() => {
@@ -336,11 +481,34 @@ export function Workspace({
     }
     setBookmarks(data.bookmarks || []);
     setScheduledMessages(data.scheduledMessages || []);
+    setFriends(data.friends || []);
+    setNotifications(data.notifications || []);
+    setShopItems(data.shopItems || []);
+    setQuests(data.quests || []);
+    setMyApplications(data.myApplications || []);
+    if (data.backendStatus) setBackendStatus(data.backendStatus);
     if (Array.isArray(data.passkeys)) {
       setPasskeys(data.passkeys);
     }
     setOnlineUserIds(data.onlineUserIds);
     setVoiceParticipants(data.voiceParticipants);
+    if (data.announcements) setAnnouncements(data.announcements);
+    if (data.platformConfig) setPlatformConfig(data.platformConfig);
+    if (data.dailyClaim) setDailyClaim(data.dailyClaim);
+    if (data.followingIds) setFollowingIds(data.followingIds);
+    if (data.savedPostIds) setSavedPostIds(data.savedPostIds);
+    if (data.userExtras) setUserExtras(data.userExtras);
+
+    // Show startup intro once per browser session when enabled
+    try {
+      const seen = sessionStorage.getItem("operon_startup_seen");
+      if (!seen && (data.me.settings?.startup?.playAnimation ?? true)) {
+        sessionStorage.setItem("operon_startup_seen", "1");
+        setShowStartupSplash(true);
+      }
+    } catch {
+      // Ignore storage errors inside restricted iframes
+    }
 
     setActiveServerId((prev) => {
       if (prev && data.servers.some((s) => s.id === prev)) return prev;
@@ -641,6 +809,56 @@ export function Workspace({
           if (em) {
             setEmojis((prev) => (prev.some((e) => e.id === em.id) ? prev : [...prev, em]));
           }
+        } else if (event === "friend:updated") {
+          const entry = payload["entry"] as FriendEntry | undefined;
+          if (entry?.id) {
+            setFriends((prev) =>
+              prev.some((f) => f.id === entry.id)
+                ? prev.map((f) => (f.id === entry.id ? entry : f))
+                : [entry, ...prev],
+            );
+          }
+        } else if (event === "friend:removed") {
+          const fid = payload["friendshipId"] as string | undefined;
+          if (fid) {
+            setFriends((prev) => prev.filter((f) => f.id !== fid));
+          }
+        } else if (event === "notification:created") {
+          const notif = payload["notification"] as NotificationItem | undefined;
+          if (notif?.id) {
+            setNotifications((prev) =>
+              prev.some((n) => n.id === notif.id) ? prev : [notif, ...prev].slice(0, 60),
+            );
+            const curMe = meRef.current;
+            const ringtoneId = curMe?.settings?.startup?.ringtone || "minimal_chime";
+            const ringVol = curMe?.settings?.startup?.ringtoneVolume ?? 0.35;
+            const allowSound =
+              curMe?.settings?.notifications?.mentionSounds !== false &&
+              !isQuietHoursActive(
+                Boolean(curMe?.settings?.notifications?.quietHoursEnabled),
+                curMe?.settings?.notifications?.quietHoursStart || "22:00",
+                curMe?.settings?.notifications?.quietHoursEnd || "08:00",
+              );
+            if (allowSound && (notif.kind === "dm" || notif.kind === "mention" || notif.kind === "friend_request")) {
+              playRingtone(ringtoneId, ringVol);
+            }
+          }
+        } else if (event === "me:updated") {
+          const updated = payload["user"] as UserProfile | undefined;
+          if (updated?.id) {
+            setMe((cur) => (cur && cur.id === updated.id ? { ...cur, ...updated } : cur));
+            setUsers((prev) =>
+              prev.map((u) => (u.id === updated.id ? { ...u, ...updated } : u)),
+            );
+          }
+        } else if (event === "announcement:created") {
+          const ann = payload["announcement"] as PlatformAnnouncement | undefined;
+          if (ann?.id) {
+            setAnnouncements((prev) => (prev.some((a) => a.id === ann.id) ? prev : [ann, ...prev]));
+          }
+        } else if (event === "platform:config_updated") {
+          const cfg = payload["config"] as PlatformConfig | undefined;
+          if (cfg) setPlatformConfig(cfg);
         }
       };
 
@@ -674,7 +892,17 @@ export function Workspace({
           target.isContentEditable);
 
       if (matchesKeybind(e, kb.closeModal)) {
-        if (showPollBuilder) setShowPollBuilder(false);
+        if (openCategory) setOpenCategory(null);
+        else if (reportTarget) setReportTarget(null);
+        else if (showInfo) setShowInfo(false);
+        else if (showSupport) setShowSupport(false);
+        else if (showModApp) setShowModApp(false);
+        else if (showStaffDashboard) setShowStaffDashboard(false);
+        else if (showNotifications) setShowNotifications(false);
+        else if (showQuests) setShowQuests(false);
+        else if (showShop) setShowShop(false);
+        else if (showFriends) setShowFriends(false);
+        else if (showPollBuilder) setShowPollBuilder(false);
         else if (showScheduleModal) setShowScheduleModal(false);
         else if (showDiscovery) setShowDiscovery(false);
         else if (showQuickSwitcher) setShowQuickSwitcher(false);
@@ -723,6 +951,16 @@ export function Workspace({
   }, [
     me?.settings?.keybinds,
     myVoiceState,
+    openCategory,
+    reportTarget,
+    showInfo,
+    showSupport,
+    showModApp,
+    showStaffDashboard,
+    showNotifications,
+    showQuests,
+    showShop,
+    showFriends,
     showPollBuilder,
     showScheduleModal,
     showDiscovery,
@@ -1263,6 +1501,132 @@ export function Workspace({
     window.setTimeout(() => setCopiedInvite(false), 1800);
   };
 
+  const refreshFriends = async () => {
+    const resp = await fetch("/api/friends", { credentials: "include" });
+    if (resp.ok) {
+      const data = (await resp.json()) as { friends?: FriendEntry[] };
+      if (Array.isArray(data.friends)) setFriends(data.friends);
+    }
+  };
+
+  const refreshNotifications = async () => {
+    const resp = await fetch("/api/notifications", { credentials: "include" });
+    if (resp.ok) {
+      const data = (await resp.json()) as { notifications?: NotificationItem[] };
+      if (Array.isArray(data.notifications)) setNotifications(data.notifications);
+    }
+  };
+
+  const handleSendFriendRequest = async (targetUserId: string) => {
+    const resp = await fetch("/api/friends/request", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ targetUserId }),
+    });
+    const data = (await resp.json().catch(() => ({}))) as { error?: string };
+    if (!resp.ok) {
+      showToast(data.error || "Could not send friend request.");
+      return;
+    }
+    showToast("Friend request sent.");
+    void refreshFriends();
+  };
+
+  const handleCopyMessage = (content: string) => {
+    void navigator.clipboard?.writeText(content);
+    showToast("Message copied.");
+  };
+
+  const handleResendVerification = async () => {
+    setVerifyBusy(true);
+    try {
+      const resp = await fetch("/api/auth/verification/resend", {
+        method: "POST",
+        credentials: "include",
+      });
+      const data = (await resp.json().catch(() => ({}))) as {
+        error?: string;
+        message?: string;
+        previewCode?: string;
+        alreadyVerified?: boolean;
+      };
+      if (!resp.ok) {
+        showToast(data.error || "Could not send verification code.");
+        return;
+      }
+      if (data.alreadyVerified) {
+        setMe((cur) => (cur ? { ...cur, emailVerified: true } : cur));
+        showToast("Your email is already verified.");
+        return;
+      }
+      setVerifyShowCode(true);
+      if (data.previewCode) setVerifyPreviewCode(data.previewCode);
+      showToast(data.message || "Verification code sent.");
+    } finally {
+      setVerifyBusy(false);
+    }
+  };
+
+  const handleConfirmVerification = async () => {
+    if (!verifyCodeInput.trim()) return;
+    setVerifyBusy(true);
+    try {
+      const resp = await fetch("/api/auth/verification/confirm", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: verifyCodeInput.trim() }),
+      });
+      const data = (await resp.json().catch(() => ({}))) as {
+        error?: string;
+        user?: UserProfile;
+      };
+      if (!resp.ok) {
+        showToast(data.error || "Invalid verification code.");
+        return;
+      }
+      if (data.user) setMe(data.user);
+      setVerifyShowCode(false);
+      setVerifyCodeInput("");
+      setVerifyPreviewCode(null);
+      showToast("Email verified!");
+    } finally {
+      setVerifyBusy(false);
+    }
+  };
+
+  const pendingIncomingFriends = useMemo(
+    () =>
+      me
+        ? friends.filter((f) => f.status === "pending" && f.recipientId === me.id).length
+        : 0,
+    [friends, me],
+  );
+  const unreadNotifsCount = useMemo(
+    () => notifications.filter((n) => !n.read).length,
+    [notifications],
+  );
+  const claimableQuestsCount = useMemo(
+    () =>
+      quests.filter((q) => {
+        const prog = me?.questProgress?.[q.id];
+        return prog && !prog.claimedAt && prog.progress >= q.target;
+      }).length,
+    [quests, me?.questProgress],
+  );
+  const acceptedFriendIds = useMemo(
+    () =>
+      me
+        ? new Set(
+            friends
+              .filter((f) => f.status === "accepted")
+              .map((f) => (f.requesterId === me.id ? f.recipientId : f.requesterId)),
+          )
+        : new Set<string>(),
+    [friends, me],
+  );
+
   const serverChannels = useMemo(
     () => (activeServer ? channels.filter((c) => c.serverId === activeServer.id) : []),
     [activeServer, channels],
@@ -1294,19 +1658,88 @@ export function Workspace({
   }, [currentTargetChannelId, typingByChannel, usersMap]);
 
   const activeDmPeer = useMemo(() => {
-    if (!activeDm || !me) return null;
+    if (!activeDm || !me || activeDm.isGroup) return null;
     const otherId = activeDm.participantIds.find((id) => id !== me.id) || me.id;
     return usersMap.get(otherId) || null;
   }, [activeDm, me, usersMap]);
 
   const channelDisplayName =
-    viewMode === "dm"
-      ? activeDmPeer?.displayName || "Direct Message"
-      : activeChannel?.name || "general";
+    viewMode === "home"
+      ? "Home"
+      : viewMode === "social"
+        ? "Social Feed"
+        : viewMode === "gaming"
+          ? "Gaming & LFG"
+          : viewMode === "labs"
+            ? "OPERON Labs"
+            : viewMode === "creator"
+              ? "Creator Dashboard"
+              : viewMode === "dm"
+                ? activeDm?.isGroup
+                  ? activeDm.name || "Group Conversation"
+                  : activeDmPeer?.displayName || "Direct Message"
+                : activeChannel?.name || "general";
   const channelDisplayTopic =
-    viewMode === "dm"
-      ? activeDmPeer?.statusText || "Direct conversation"
-      : activeChannel?.topic || "";
+    viewMode === "home"
+      ? "Dashboard, announcements & quick actions"
+      : viewMode === "social"
+        ? "Community posts & updates"
+        : viewMode === "gaming"
+          ? "Squads & gaming profiles"
+          : viewMode === "labs"
+            ? "Experiments, votes & feedback"
+            : viewMode === "creator"
+              ? "Stats & scheduled posts"
+              : viewMode === "dm"
+                ? activeDm?.isGroup
+                  ? `${activeDm.participantIds.length} members`
+                  : activeDmPeer?.statusText || "Direct conversation"
+                : activeChannel?.topic || "";
+
+  const isChatView = viewMode === "server" || viewMode === "dm";
+  const showSidebarPanel = isChatView && !sidebarCollapsed;
+
+  const handleClaimDaily = async () => {
+    const resp = await fetch("/api/shop/daily-reward", {
+      method: "POST",
+      credentials: "include",
+    });
+    const d = (await resp.json().catch(() => ({}))) as {
+      user?: UserProfile;
+      coinsAwarded?: number;
+      dailyClaim?: { lastClaimDate: string; streak: number; canClaimToday: boolean };
+      error?: string;
+    };
+    if (!resp.ok || !d.user) {
+      showToast(d.error || "Could not claim daily reward.");
+      return;
+    }
+    setMe(d.user);
+    if (d.dailyClaim) setDailyClaim(d.dailyClaim);
+    showToast(`Daily reward claimed: +${d.coinsAwarded ?? 0} coins.`);
+  };
+
+  const handleStartRightResize = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = rightPanelWidth;
+    let latestWidth = startWidth;
+    const onMove = (ev: MouseEvent) => {
+      latestWidth = Math.min(420, Math.max(220, startWidth + (startX - ev.clientX)));
+      setRightPanelWidth(latestWidth);
+    };
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      try {
+        localStorage.setItem("operon_right_panel_width", String(latestWidth));
+      } catch {
+        // ignore storage errors
+      }
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
 
   if (loading || !me) {
     return (
@@ -1326,77 +1759,526 @@ export function Workspace({
         />
       )}
 
-      {/* Left Server Rail + Channel Sidebar */}
+      {/* Click-outside backdrop for category flyout */}
+      {openCategory && (
+        <div
+          className="fixed inset-0 z-30"
+          onClick={() => setOpenCategory(null)}
+        />
+      )}
+
+      {/* Left Category Rail + Flyout Drawer + Channel Sidebar */}
       <div
+        ref={categoryFlyoutRef}
         className={`fixed inset-y-0 left-0 z-40 flex transition-transform duration-200 md:static md:translate-x-0 ${
           mobileNavOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        {/* Server Rail */}
-        <aside className="flex w-[70px] shrink-0 flex-col items-center gap-2.5 overflow-y-auto bg-[var(--bg-rail)] py-3">
+        {/* Clean 5-Category Icon Rail */}
+        <aside className="relative z-40 flex w-[70px] shrink-0 flex-col items-center gap-2 border-r border-[var(--border-subtle)] bg-[var(--bg-rail)] py-3">
+          {/* 1. Hub */}
           <button
             type="button"
-            onClick={() => {
-              setViewMode("dm");
-              setActiveThreadRoot(null);
-              if (!activeDmId && dms[0]) setActiveDmId(dms[0].id);
-            }}
-            title="Direct Messages"
-            className={`group relative flex h-12 w-12 items-center justify-center overflow-hidden transition-all ${
-              viewMode === "dm"
-                ? "rounded-2xl ring-2 ring-[var(--accent)]"
-                : "rounded-full hover:rounded-2xl"
-            }`}
+            onClick={() => setOpenCategory((cur) => (cur === "hub" ? null : "hub"))}
+            title="Hub (Home, Social, Gaming, Creator, Labs)"
+            aria-expanded={openCategory === "hub"}
+            className="group flex w-14 flex-col items-center gap-1 rounded-xl py-1 transition"
           >
-            <img src={operonIcon} alt="Direct Messages" className="h-full w-full object-cover" />
+            <div
+              className={`flex h-11 w-11 items-center justify-center overflow-hidden transition-all ${
+                openCategory === "hub" ||
+                viewMode === "home" ||
+                viewMode === "social" ||
+                viewMode === "gaming" ||
+                viewMode === "labs" ||
+                viewMode === "creator"
+                  ? "rounded-2xl ring-2 ring-[var(--accent)]"
+                  : "rounded-full group-hover:rounded-2xl"
+              }`}
+            >
+              <img src={operonIcon} alt="Hub" className="h-full w-full object-cover" />
+            </div>
+            <span
+              className={`text-[10px] font-medium ${
+                openCategory === "hub" ? "text-[var(--ink-primary)]" : "text-[var(--ink-muted)]"
+              }`}
+            >
+              Hub
+            </span>
           </button>
 
           <div className="h-px w-8 bg-[var(--border-subtle)]" />
 
-          {servers.map((srv) => {
-            const selected = viewMode === "server" && activeServerId === srv.id;
-            return (
-              <button
-                key={srv.id}
-                type="button"
-                onClick={() => handleSelectServer(srv.id)}
-                title={`${srv.name} (Boost Level ${srv.boostLevel})`}
-                className={`relative flex h-12 w-12 items-center justify-center overflow-hidden text-sm font-semibold transition-all ${
-                  selected
-                    ? "rounded-2xl bg-[var(--accent)] text-white ring-2 ring-[var(--accent)]"
-                    : "rounded-full bg-[var(--bg-surface)] text-[var(--ink-primary)] hover:rounded-2xl hover:bg-[var(--accent)] hover:text-white"
-                }`}
-              >
-                {srv.icon ? (
-                  <img src={srv.icon} alt={srv.name} className="h-full w-full object-cover" />
-                ) : (
-                  srv.name.slice(0, 2).toUpperCase()
-                )}
-              </button>
-            );
-          })}
-
+          {/* 2. Messages & Friends */}
           <button
             type="button"
-            onClick={() => setShowDiscovery(true)}
-            title="Discover public servers"
-            className="flex h-12 w-12 items-center justify-center rounded-full bg-[var(--bg-surface)] text-[var(--ink-secondary)] transition-all hover:rounded-2xl hover:bg-[var(--accent)] hover:text-white"
+            onClick={() => setOpenCategory((cur) => (cur === "chat" ? null : "chat"))}
+            title="Messages, Friends & Notifications"
+            aria-expanded={openCategory === "chat"}
+            className="group flex w-14 flex-col items-center gap-1 rounded-xl py-1 transition"
           >
-            <Compass className="h-5 w-5" />
+            <div
+              className={`relative flex h-11 w-11 items-center justify-center rounded-2xl transition ${
+                openCategory === "chat" || viewMode === "dm"
+                  ? "bg-[var(--accent)] text-[var(--accent-ink)]"
+                  : "bg-[var(--bg-surface)] text-[var(--ink-secondary)] group-hover:bg-[var(--bg-hover)] group-hover:text-[var(--ink-primary)]"
+              }`}
+            >
+              <MessageSquare className="h-4.5 w-4.5" />
+              {pendingIncomingFriends + unreadNotifsCount > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-semibold tabular-nums text-white ring-2 ring-[var(--bg-rail)]">
+                  {pendingIncomingFriends + unreadNotifsCount}
+                </span>
+              )}
+            </div>
+            <span
+              className={`text-[10px] font-medium ${
+                openCategory === "chat" ? "text-[var(--ink-primary)]" : "text-[var(--ink-muted)]"
+              }`}
+            >
+              Chat
+            </span>
           </button>
 
+          {/* 3. Communities */}
           <button
             type="button"
-            onClick={() => setShowServerCreate(true)}
-            title="Create or join a server"
-            className="flex h-12 w-12 items-center justify-center rounded-full bg-[var(--bg-surface)] text-[#2eb872] transition-all hover:rounded-2xl hover:bg-[#2eb872] hover:text-white"
+            onClick={() => setOpenCategory((cur) => (cur === "communities" ? null : "communities"))}
+            title="Servers & Discovery"
+            aria-expanded={openCategory === "communities"}
+            className="group flex w-14 flex-col items-center gap-1 rounded-xl py-1 transition"
           >
-            <Plus className="h-5 w-5" />
+            <div
+              className={`relative flex h-11 w-11 items-center justify-center rounded-2xl transition ${
+                openCategory === "communities" || viewMode === "server"
+                  ? "bg-[var(--accent)] text-[var(--accent-ink)]"
+                  : "bg-[var(--bg-surface)] text-[var(--ink-secondary)] group-hover:bg-[var(--bg-hover)] group-hover:text-[var(--ink-primary)]"
+              }`}
+            >
+              <Compass className="h-4.5 w-4.5" />
+            </div>
+            <span
+              className={`text-[10px] font-medium ${
+                openCategory === "communities" ? "text-[var(--ink-primary)]" : "text-[var(--ink-muted)]"
+              }`}
+            >
+              Servers
+            </span>
+          </button>
+
+          {/* 4. Rewards & Shop */}
+          <button
+            type="button"
+            onClick={() => setOpenCategory((cur) => (cur === "rewards" ? null : "rewards"))}
+            title="Shop, Quests & Daily Rewards"
+            aria-expanded={openCategory === "rewards"}
+            className="group flex w-14 flex-col items-center gap-1 rounded-xl py-1 transition"
+          >
+            <div
+              className={`relative flex h-11 w-11 items-center justify-center rounded-2xl transition ${
+                openCategory === "rewards"
+                  ? "bg-[var(--accent)] text-[var(--accent-ink)]"
+                  : "bg-[var(--bg-surface)] text-[var(--ink-secondary)] group-hover:bg-[var(--bg-hover)] group-hover:text-[var(--ink-primary)]"
+              }`}
+            >
+              <ShoppingBag className="h-4.5 w-4.5" />
+              {(claimableQuestsCount > 0 || dailyClaim.canClaimToday) && (
+                <span className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-[var(--bg-rail)]" />
+              )}
+            </div>
+            <span
+              className={`text-[10px] font-medium ${
+                openCategory === "rewards" ? "text-[var(--ink-primary)]" : "text-[var(--ink-muted)]"
+              }`}
+            >
+              Rewards
+            </span>
+          </button>
+
+          <div className="mt-auto h-px w-8 bg-[var(--border-subtle)]" />
+
+          {/* 5. System & Governance */}
+          <button
+            type="button"
+            onClick={() => setOpenCategory((cur) => (cur === "system" ? null : "system"))}
+            title="Tools, Support, Docs & Governance"
+            aria-expanded={openCategory === "system"}
+            className="group flex w-14 flex-col items-center gap-1 rounded-xl py-1 transition"
+          >
+            <div
+              className={`flex h-11 w-11 items-center justify-center rounded-2xl transition ${
+                openCategory === "system"
+                  ? "bg-[var(--accent)] text-[var(--accent-ink)]"
+                  : me.platformRole === "owner"
+                    ? "bg-amber-500/15 text-amber-300 group-hover:bg-amber-500/25"
+                    : "bg-[var(--bg-surface)] text-[var(--ink-secondary)] group-hover:bg-[var(--bg-hover)] group-hover:text-[var(--ink-primary)]"
+              }`}
+            >
+              {me.platformRole === "owner" ? (
+                <Crown className="h-4.5 w-4.5" />
+              ) : (
+                <Shield className="h-4.5 w-4.5" />
+              )}
+            </div>
+            <span
+              className={`text-[10px] font-medium ${
+                openCategory === "system" ? "text-[var(--ink-primary)]" : "text-[var(--ink-muted)]"
+              }`}
+            >
+              More
+            </span>
           </button>
         </aside>
 
+        {/* Category Flyout Panel */}
+        {openCategory && (
+          <div className="absolute inset-y-0 left-[70px] z-50 flex w-64 flex-col border-r border-[var(--border-strong)] bg-[var(--bg-modal)] shadow-2xl">
+            <div className="flex h-12 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-4">
+              <span className="text-xs font-semibold uppercase tracking-wide text-[var(--ink-muted)]">
+                {openCategory === "hub"
+                  ? "Hub & Spaces"
+                  : openCategory === "chat"
+                    ? "Chat & Social"
+                    : openCategory === "communities"
+                      ? "Communities"
+                      : openCategory === "rewards"
+                        ? "Shop & Rewards"
+                        : "Tools & Console"}
+              </span>
+              <button
+                type="button"
+                onClick={() => setOpenCategory(null)}
+                aria-label="Close category menu"
+                className="rounded-md p-1 text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-2.5 space-y-1">
+              {openCategory === "hub" && (
+                <>
+                  {(
+                    [
+                      ["home", "Home Dashboard", "Overview & quick actions", Home],
+                      ["social", "Social Feed", "Posts, comments & follows", Sparkles],
+                      ["gaming", "Gaming & LFG", "Squads & gaming card", Gamepad2],
+                      ["creator", "Creator Dashboard", "Stats & scheduled posts", BadgeCheck],
+                      ["labs", "OPERON Labs", "Betas, votes & bugs", FlaskConical],
+                    ] as const
+                  ).map(([id, label, desc, Icon]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => {
+                        setViewMode(id);
+                        setActiveThreadRoot(null);
+                        setOpenCategory(null);
+                        setMobileNavOpen(false);
+                      }}
+                      className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition ${
+                        viewMode === id
+                          ? "bg-[var(--bg-active)] text-[var(--ink-primary)]"
+                          : "text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                      }`}
+                    >
+                      <Icon className="h-4 w-4 shrink-0 text-[var(--accent-hover)]" />
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium">{label}</p>
+                        <p className="truncate text-[11px] text-[var(--ink-muted)]">{desc}</p>
+                      </div>
+                    </button>
+                  ))}
+                </>
+              )}
+
+              {openCategory === "chat" && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setViewMode("dm");
+                      setActiveThreadRoot(null);
+                      if (!activeDmId && dms[0]) setActiveDmId(dms[0].id);
+                      setOpenCategory(null);
+                      setMobileNavOpen(false);
+                    }}
+                    className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition ${
+                      viewMode === "dm"
+                        ? "bg-[var(--bg-active)] text-[var(--ink-primary)]"
+                        : "text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                    }`}
+                  >
+                    <MessageSquare className="h-4 w-4 shrink-0 text-[var(--accent-hover)]" />
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium">Direct Messages</p>
+                      <p className="text-[11px] text-[var(--ink-muted)] tabular-nums">
+                        {dms.length} conversations
+                      </p>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void refreshFriends();
+                      setShowFriends(true);
+                      setOpenCategory(null);
+                    }}
+                    className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <UserPlus className="h-4 w-4 shrink-0 text-[var(--accent-hover)]" />
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium">Friends & Group DMs</p>
+                        <p className="text-[11px] text-[var(--ink-muted)]">Requests & member search</p>
+                      </div>
+                    </div>
+                    {pendingIncomingFriends > 0 && (
+                      <span className="rounded-full bg-[var(--accent)] px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-white">
+                        {pendingIncomingFriends}
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void refreshNotifications();
+                      setShowNotifications(true);
+                      setOpenCategory(null);
+                    }}
+                    className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <Bell className="h-4 w-4 shrink-0 text-[var(--accent-hover)]" />
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium">Notifications</p>
+                        <p className="text-[11px] text-[var(--ink-muted)]">Mentions & alerts</p>
+                      </div>
+                    </div>
+                    {unreadNotifsCount > 0 && (
+                      <span className="rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-white">
+                        {unreadNotifsCount}
+                      </span>
+                    )}
+                  </button>
+                </>
+              )}
+
+              {openCategory === "communities" && (
+                <>
+                  <p className="px-2 pt-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--ink-muted)]">
+                    Your Servers ({servers.length})
+                  </p>
+                  {servers.map((srv) => {
+                    const selected = viewMode === "server" && activeServerId === srv.id;
+                    return (
+                      <button
+                        key={srv.id}
+                        type="button"
+                        onClick={() => {
+                          handleSelectServer(srv.id);
+                          setOpenCategory(null);
+                        }}
+                        className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left transition ${
+                          selected
+                            ? "bg-[var(--bg-active)] text-[var(--ink-primary)]"
+                            : "text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                        }`}
+                      >
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[var(--bg-surface)] text-xs font-semibold">
+                          {srv.icon ? (
+                            <img src={srv.icon} alt={srv.name} className="h-full w-full object-cover" />
+                          ) : (
+                            srv.name.slice(0, 2).toUpperCase()
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium">{srv.name}</p>
+                          <p className="truncate text-[11px] text-[var(--ink-muted)] tabular-nums">
+                            {srv.memberIds.length} members
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                  <div className="my-2 h-px bg-[var(--border-subtle)]" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowDiscovery(true);
+                      setOpenCategory(null);
+                    }}
+                    className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                  >
+                    <Compass className="h-4 w-4 shrink-0 text-[var(--accent-hover)]" />
+                    <span className="text-sm font-medium">Discover Public Servers</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowServerCreate(true);
+                      setOpenCategory(null);
+                    }}
+                    className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[#2eb872] hover:bg-[var(--bg-hover)]"
+                  >
+                    <Plus className="h-4 w-4 shrink-0" />
+                    <span className="text-sm font-medium">Create or Join Server</span>
+                  </button>
+                </>
+              )}
+
+              {openCategory === "rewards" && (
+                <>
+                  {dailyClaim.canClaimToday && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void handleClaimDaily();
+                        setOpenCategory(null);
+                      }}
+                      className="mb-1 flex w-full items-center justify-between rounded-lg bg-[var(--accent)] px-3 py-2.5 text-left text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)]"
+                    >
+                      <span>Claim Daily Reward</span>
+                      <span className="tabular-nums">{dailyClaim.streak}-day streak</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowShop(true);
+                      setOpenCategory(null);
+                    }}
+                    className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                  >
+                    <ShoppingBag className="h-4 w-4 shrink-0 text-[var(--accent-hover)]" />
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium">OPERON Shop</p>
+                      <p className="text-[11px] text-[var(--ink-muted)] tabular-nums">
+                        {me.coins.toLocaleString()} coins available
+                      </p>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowQuests(true);
+                      setOpenCategory(null);
+                    }}
+                    className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <Trophy className="h-4 w-4 shrink-0 text-amber-400" />
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium">Quests & Progression</p>
+                        <p className="text-[11px] text-[var(--ink-muted)] tabular-nums">
+                          Level {me.level} · {me.xp} XP
+                        </p>
+                      </div>
+                    </div>
+                    {claimableQuestsCount > 0 && (
+                      <span className="rounded-full bg-emerald-500 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-black">
+                        {claimableQuestsCount}
+                      </span>
+                    )}
+                  </button>
+                </>
+              )}
+
+              {openCategory === "system" && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowQuickSwitcher(true);
+                      setOpenCategory(null);
+                    }}
+                    className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                  >
+                    <Search className="h-4 w-4 shrink-0 text-[var(--accent-hover)]" />
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium">Command Palette</p>
+                      <p className="text-[11px] text-[var(--ink-muted)]">Quick jump (Ctrl+K)</p>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowSupport(true);
+                      setOpenCategory(null);
+                    }}
+                    className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                  >
+                    <LifeBuoy className="h-4 w-4 shrink-0 text-[var(--accent-hover)]" />
+                    <span className="text-sm font-medium">Support Tickets</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowInfo(true);
+                      setOpenCategory(null);
+                    }}
+                    className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                  >
+                    <HelpCircle className="h-4 w-4 shrink-0 text-[var(--accent-hover)]" />
+                    <span className="text-sm font-medium">About, Status & Docs</span>
+                  </button>
+                  {me.platformRole === "member" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowModApp(true);
+                        setOpenCategory(null);
+                      }}
+                      className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                    >
+                      <FileText className="h-4 w-4 shrink-0 text-[var(--accent-hover)]" />
+                      <span className="text-sm font-medium">Apply for Moderator</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowStaffDashboard(true);
+                      setOpenCategory(null);
+                    }}
+                    className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition hover:bg-[var(--bg-hover)] ${
+                      me.platformRole === "owner" ? "text-amber-300" : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                    }`}
+                  >
+                    {me.platformRole === "owner" ? (
+                      <Crown className="h-4 w-4 shrink-0" />
+                    ) : (
+                      <Shield className="h-4 w-4 shrink-0" />
+                    )}
+                    <span className="text-sm font-medium">
+                      {me.platformRole === "owner"
+                        ? "Owner Control Center"
+                        : me.platformRole !== "member"
+                          ? "Staff Dashboard"
+                          : "Owner / Staff Console"}
+                    </span>
+                  </button>
+                  <div className="my-2 h-px bg-[var(--border-subtle)]" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowSettings(true);
+                      setOpenCategory(null);
+                    }}
+                    className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                  >
+                    <Settings className="h-4 w-4 shrink-0" />
+                    <span className="text-sm font-medium">User Settings</span>
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
+
         {/* Channel / DM Sidebar */}
-        <aside className="flex w-60 shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-sidebar)]">
+        <aside className={`${showSidebarPanel ? "flex" : "hidden"} w-60 shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-sidebar)]`}>
           {viewMode === "server" && activeServer ? (
             <>
               <div className="relative h-20 shrink-0 overflow-hidden border-b border-[var(--border-subtle)]">
@@ -1439,12 +2321,28 @@ export function Workspace({
               <div className="flex-1 overflow-y-auto px-2 py-3">
                 {groupedCategories.map(([cat, list]) => {
                   const firstType = list[0]?.type || "text";
+                  const isCollapsed = Boolean(collapsedCategories[cat]);
                   return (
-                    <div key={cat} className="mb-4">
-                      <div className="mb-1 flex items-center justify-between px-2">
-                        <span className="text-[11px] font-semibold tracking-wide text-[var(--ink-muted)]">
-                          {cat}
-                        </span>
+                    <div key={cat} className="mb-3">
+                      <div className="mb-1 flex items-center justify-between px-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCollapsedCategories((prev) => ({ ...prev, [cat]: !prev[cat] }))
+                          }
+                          aria-expanded={!isCollapsed}
+                          className="flex min-w-0 flex-1 items-center gap-1 rounded py-0.5 text-left text-[11px] font-semibold tracking-wide text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                        >
+                          {isCollapsed ? (
+                            <ChevronRight className="h-3 w-3 shrink-0" />
+                          ) : (
+                            <ChevronDown className="h-3 w-3 shrink-0" />
+                          )}
+                          <span className="truncate">{cat}</span>
+                          <span className="ml-1 text-[10px] font-normal tabular-nums opacity-70">
+                            {list.length}
+                          </span>
+                        </button>
                         {canManageChannels && (
                           <button
                             type="button"
@@ -1456,6 +2354,7 @@ export function Workspace({
                           </button>
                         )}
                       </div>
+                      {!isCollapsed && (
                       <div className="space-y-0.5">
                         {list.map((ch) => {
                           const isActive = activeChannelId === ch.id;
@@ -1523,6 +2422,7 @@ export function Workspace({
                           );
                         })}
                       </div>
+                      )}
                     </div>
                   );
                 })}
@@ -1550,8 +2450,11 @@ export function Workspace({
                 <div className="space-y-0.5">
                   {dms.map((dm) => {
                     const otherId = dm.participantIds.find((id) => id !== me.id) || me.id;
-                    const peer = usersMap.get(otherId);
+                    const peer = dm.isGroup ? null : usersMap.get(otherId);
                     const selected = activeDmId === dm.id;
+                    const label = dm.isGroup
+                      ? dm.name || "Group Conversation"
+                      : peer?.displayName || "Member";
                     return (
                       <button
                         key={dm.id}
@@ -1567,14 +2470,27 @@ export function Workspace({
                             : "text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
                         }`}
                       >
-                        <Avatar
-                          src={peer?.avatar}
-                          name={peer?.displayName || "Member"}
-                          size="sm"
-                          status={onlineSet.has(otherId) ? peer?.status || "online" : "offline"}
-                          showStatus
-                        />
-                        <span className="truncate">{peer?.displayName || "Member"}</span>
+                        {dm.isGroup ? (
+                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent)]/20 text-[var(--accent-hover)]">
+                            <Users className="h-4 w-4" />
+                          </div>
+                        ) : (
+                          <Avatar
+                            src={peer?.avatar}
+                            name={label}
+                            size="sm"
+                            status={onlineSet.has(otherId) ? peer?.status || "online" : "offline"}
+                            showStatus
+                          />
+                        )}
+                        <div className="min-w-0 flex-1 text-left">
+                          <span className="block truncate">{label}</span>
+                          {dm.isGroup && (
+                            <span className="block text-[10px] text-[var(--ink-muted)]">
+                              {dm.participantIds.length} members
+                            </span>
+                          )}
+                        </div>
                       </button>
                     );
                   })}
@@ -1682,7 +2598,28 @@ export function Workspace({
             >
               <Menu className="h-4 w-4" />
             </button>
-            {viewMode === "server" && activeChannel?.type === "voice" ? (
+            {isChatView && (
+              <button
+                type="button"
+                onClick={() => setSidebarCollapsed((v) => !v)}
+                aria-label="Toggle sidebar"
+                title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+                className="hidden rounded-lg p-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] md:inline-flex"
+              >
+                <PanelLeft className="h-4 w-4" />
+              </button>
+            )}
+            {viewMode === "home" ? (
+              <Home className="h-4 w-4 shrink-0 text-[var(--ink-muted)]" />
+            ) : viewMode === "social" ? (
+              <Sparkles className="h-4 w-4 shrink-0 text-[var(--ink-muted)]" />
+            ) : viewMode === "gaming" ? (
+              <Gamepad2 className="h-4 w-4 shrink-0 text-[var(--ink-muted)]" />
+            ) : viewMode === "labs" ? (
+              <FlaskConical className="h-4 w-4 shrink-0 text-[var(--ink-muted)]" />
+            ) : viewMode === "creator" ? (
+              <BadgeCheck className="h-4 w-4 shrink-0 text-[var(--ink-muted)]" />
+            ) : viewMode === "server" && activeChannel?.type === "voice" ? (
               <Volume2 className="h-4 w-4 shrink-0 text-[var(--ink-muted)]" />
             ) : viewMode === "server" && activeChannel?.type === "forum" ? (
               <MessageSquareText className="h-4 w-4 shrink-0 text-[var(--ink-muted)]" />
@@ -1702,17 +2639,28 @@ export function Workspace({
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
+            <PWAInstallButton />
             <button
               type="button"
-              onClick={() => {
-                setSearchSeed("");
-                setRightPanel((p) => (p === "search" ? "members" : "search"));
-              }}
-              className="flex items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-composer)] px-2.5 py-1 text-xs text-[var(--ink-muted)] transition hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
+              onClick={() => setShowQuickSwitcher(true)}
+              title="Command Palette (Ctrl+K)"
+              className="flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-composer)] px-2.5 py-1 text-xs text-[var(--ink-muted)] transition hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
             >
               <Search className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Search</span>
+              <span className="hidden sm:inline">Ctrl+K</span>
             </button>
+            {isChatView && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchSeed("");
+                  setRightPanel((p) => (p === "search" ? "members" : "search"));
+                }}
+                className="hidden items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-composer)] px-2.5 py-1 text-xs text-[var(--ink-muted)] transition hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)] sm:flex"
+              >
+                <span>Search</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setRightPanel((p) => (p === "pins" ? "members" : "pins"))}
@@ -1764,7 +2712,23 @@ export function Workspace({
                   : "text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
               }`}
             >
+              <AtSign className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                void refreshNotifications();
+                setShowNotifications(true);
+              }}
+              title="Notifications"
+              className="relative rounded-lg p-1.5 text-[var(--ink-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+            >
               <Bell className="h-4 w-4" />
+              {unreadNotifsCount > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-[var(--accent)] px-1 text-[9px] font-semibold tabular-nums text-white">
+                  {unreadNotifsCount}
+                </span>
+              )}
             </button>
             {viewMode === "server" && (
               <button
@@ -1783,8 +2747,156 @@ export function Workspace({
           </div>
         </header>
 
+        {/* Email verification banner */}
+        {!me.emailVerified && !verifyDismissed && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/25 bg-amber-500/10 px-4 py-2 text-xs text-amber-100">
+            <div className="flex items-center gap-2">
+              <MailCheck className="h-4 w-4 shrink-0 text-amber-300" />
+              <span>Verify your account email to secure your profile and earn full community access.</span>
+              {verifyPreviewCode && (
+                <span className="rounded bg-black/30 px-1.5 py-0.5 font-mono text-[11px] text-amber-200">
+                  Preview code: {verifyPreviewCode}
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5">
+              {verifyShowCode && (
+                <>
+                  <input
+                    value={verifyCodeInput}
+                    onChange={(e) => setVerifyCodeInput(e.target.value)}
+                    placeholder="6-digit code"
+                    maxLength={8}
+                    className="w-24 rounded-md border border-amber-400/40 bg-black/30 px-2 py-1 font-mono text-[11px] text-white placeholder:font-sans placeholder:text-amber-200/50 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={verifyBusy}
+                    onClick={() => void handleConfirmVerification()}
+                    className="rounded-md bg-amber-400 px-2.5 py-1 text-[11px] font-semibold text-black hover:bg-amber-300 disabled:opacity-50"
+                  >
+                    Verify
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                disabled={verifyBusy}
+                onClick={() => void handleResendVerification()}
+                className="rounded-md border border-amber-400/40 px-2.5 py-1 text-[11px] font-medium text-amber-100 hover:bg-amber-400/20 disabled:opacity-50"
+              >
+                {verifyShowCode ? "Resend" : "Send Code"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setVerifyDismissed(true)}
+                aria-label="Dismiss verification notice"
+                className="rounded p-1 text-amber-200/80 hover:bg-black/20 hover:text-white"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Offline / Maintenance Banner */}
+        {!isOnlineNet && <OfflineIndicator />}
+        {platformConfig.maintenanceMode && (
+          <div className="flex items-center gap-2 border-b border-amber-500/30 bg-amber-500/15 px-4 py-2 text-xs text-amber-100">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-300" />
+            <span>
+              {platformConfig.maintenanceMessage || "Scheduled maintenance is currently in progress."}
+            </span>
+          </div>
+        )}
+
         {/* Main Workspace Body */}
-        {viewMode === "server" && activeChannel?.type === "voice" ? (
+        {viewMode === "home" ? (
+          <HomeDashboard
+            me={me}
+            users={users}
+            onlineSet={onlineSet}
+            servers={servers}
+            dms={dms}
+            friends={friends}
+            quests={quests}
+            announcements={announcements}
+            streak={dailyClaim.streak}
+            canClaimDaily={dailyClaim.canClaimToday}
+            onClaimDaily={handleClaimDaily}
+            onOpenServer={(srvId) => handleSelectServer(srvId)}
+            onOpenDm={(dmId) => {
+              setViewMode("dm");
+              setActiveDmId(dmId);
+            }}
+            onOpenProfile={(u) => setProfileTarget(u)}
+            onNavigateView={(v) => {
+              if (
+                v === "home" ||
+                v === "server" ||
+                v === "dm" ||
+                v === "social" ||
+                v === "gaming" ||
+                v === "labs" ||
+                v === "creator"
+              ) {
+                setViewMode(v);
+              }
+            }}
+            onOpenModal={(m) => {
+              if (m === "friends") {
+                void refreshFriends();
+                setShowFriends(true);
+              } else if (m === "shop") setShowShop(true);
+              else if (m === "quests") setShowQuests(true);
+              else if (m === "discovery") setShowDiscovery(true);
+              else if (m === "settings") setShowSettings(true);
+              else if (m === "support") setShowSupport(true);
+              else if (m === "info") setShowInfo(true);
+            }}
+          />
+        ) : viewMode === "social" ? (
+          <SocialFeedView
+            me={me}
+            usersMap={usersMap}
+            servers={servers}
+            followingIds={followingIds}
+            savedPostIds={savedPostIds}
+            onFollowingChanged={setFollowingIds}
+            onSavedChanged={setSavedPostIds}
+            onSelectProfile={(uid) => {
+              const target = usersMap.get(uid);
+              if (target) setProfileTarget(target);
+            }}
+            onReportPost={(post) =>
+              setReportTarget({
+                targetType: "post",
+                targetId: post.id,
+                targetUserId: post.authorId,
+                targetLabel: post.content.slice(0, 60) || "Social post",
+              })
+            }
+            onUploadImage={async (file) => {
+              const att = await uploadFile(file);
+              return att ? att.url : null;
+            }}
+          />
+        ) : viewMode === "gaming" ? (
+          <GamingHubView
+            me={me}
+            usersMap={usersMap}
+            userExtras={userExtras}
+            onExtrasUpdated={setUserExtras}
+            onSelectProfile={(uid) => {
+              const target = usersMap.get(uid);
+              if (target) setProfileTarget(target);
+            }}
+          />
+        ) : viewMode === "labs" ? (
+          <LabsView />
+        ) : viewMode === "creator" ? (
+          <CreatorDashboardView onExtrasUpdated={setUserExtras} />
+        ) : viewMode === "server" && activeChannel?.type === "voice" ? (
           <VoiceRoom
             channel={activeChannel}
             participants={voiceParticipants.filter((v) => v.channelId === activeChannel.id)}
@@ -1851,6 +2963,16 @@ export function Workspace({
               onVotePoll={(msgId, optId) => void handleVotePoll(msgId, optId)}
               onEdit={handleEdit}
               onDelete={(id) => void handleDelete(id)}
+              onCopyMessage={handleCopyMessage}
+              onReportMessage={(msg) =>
+                setReportTarget({
+                  targetType: "message",
+                  targetId: msg.id,
+                  targetUserId: msg.authorId,
+                  channelId: msg.channelId,
+                  targetLabel: msg.content.slice(0, 80) || "Message",
+                })
+              }
               onOpenProfile={(u) => setProfileTarget(u)}
               onAddCustomEmoji={handleAddCustomEmoji}
             />
@@ -2156,6 +3278,16 @@ export function Workspace({
               onVotePoll={(msgId, optId) => void handleVotePoll(msgId, optId)}
               onEdit={handleEdit}
               onDelete={(id) => void handleDelete(id)}
+              onCopyMessage={handleCopyMessage}
+              onReportMessage={(msg) =>
+                setReportTarget({
+                  targetType: "message",
+                  targetId: msg.id,
+                  targetUserId: msg.authorId,
+                  channelId: msg.channelId,
+                  targetLabel: msg.content.slice(0, 80) || "Thread reply",
+                })
+              }
               onOpenProfile={(u) => setProfileTarget(u)}
               onAddCustomEmoji={handleAddCustomEmoji}
             />
@@ -2373,7 +3505,15 @@ export function Workspace({
       )}
 
       {rightPanel === "members" && viewMode === "server" && activeServer && (
-        <aside className="hidden h-full w-56 shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-sidebar)] p-3 lg:flex">
+        <aside
+          className="relative hidden h-full shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-sidebar)] p-3 lg:flex"
+          style={{ width: `${rightPanelWidth}px` }}
+        >
+          <div
+            onMouseDown={handleStartRightResize}
+            title="Drag to resize"
+            className="absolute inset-y-0 left-0 w-1 cursor-col-resize hover:bg-[var(--accent)]/60"
+          />
           <p className="mb-2 px-1 text-[11px] font-semibold text-[var(--ink-muted)]">
             Online — {activeServerMembers.filter((u) => onlineSet.has(u.id)).length}
           </p>
@@ -2593,26 +3733,56 @@ export function Workspace({
           onPasskeysChange={setPasskeys}
           onLogout={onLogout}
           onRevokeDevice={onRevokeDevice}
+          userExtras={userExtras}
+          onExtrasUpdated={setUserExtras}
+          onPreviewRingtone={(id, vol) => playRingtone(id, vol)}
         />
       )}
 
       {showQuickSwitcher && (
-        <QuickSwitcherModal
+        <CommandPalette
           servers={servers}
           channels={channels}
           dms={dms}
           users={users}
           meId={me.id}
+          isStaff={me.platformRole !== "member"}
           onClose={() => setShowQuickSwitcher(false)}
+          onNavigateView={(v) => {
+            if (
+              v === "home" ||
+              v === "server" ||
+              v === "dm" ||
+              v === "social" ||
+              v === "gaming" ||
+              v === "labs" ||
+              v === "creator"
+            ) {
+              setViewMode(v);
+            }
+          }}
           onSelectChannel={(srvId, chId) => {
             setViewMode("server");
             setActiveServerId(srvId);
             setActiveChannelId(chId);
           }}
+          onSelectDm={(dmId) => {
+            setViewMode("dm");
+            setActiveDmId(dmId);
+          }}
           onOpenDmWith={(uid) => void handleOpenDm(uid)}
-          onOpenSearch={(q) => {
-            setSearchSeed(q);
-            setRightPanel("search");
+          onApplyTheme={(t: AppTheme) => void handleSaveProfile({ appTheme: t })}
+          onOpenModal={(m) => {
+            if (m === "settings") setShowSettings(true);
+            else if (m === "friends") {
+              void refreshFriends();
+              setShowFriends(true);
+            } else if (m === "shop") setShowShop(true);
+            else if (m === "quests") setShowQuests(true);
+            else if (m === "discovery") setShowDiscovery(true);
+            else if (m === "staff") setShowStaffDashboard(true);
+            else if (m === "support") setShowSupport(true);
+            else if (m === "info") setShowInfo(true);
           }}
         />
       )}
@@ -2639,11 +3809,148 @@ export function Workspace({
           isOnline={onlineSet.has(profileTarget.id)}
           isSelf={profileTarget.id === me.id}
           isBlocked={blockedIds.has(profileTarget.id)}
+          isFriend={acceptedFriendIds.has(profileTarget.id)}
           server={activeServer}
           onClose={() => setProfileTarget(null)}
           onStartDm={(uid) => void handleOpenDm(uid)}
           onToggleBlock={(uid) => void handleToggleBlock(uid)}
+          onAddFriend={(uid) => void handleSendFriendRequest(uid)}
+          onReportUser={(u) =>
+            setReportTarget({
+              targetType: "user",
+              targetId: u.id,
+              targetUserId: u.id,
+              targetLabel: `${u.displayName} (@${u.username})`,
+            })
+          }
           onEditProfile={() => setShowSettings(true)}
+        />
+      )}
+
+      {showFriends && (
+        <FriendsModal
+          me={me}
+          users={users}
+          onlineUserIds={onlineSet}
+          friends={friends}
+          onClose={() => setShowFriends(false)}
+          onFriendsChanged={() => void refreshFriends()}
+          onOpenDm={(uid) => {
+            setShowFriends(false);
+            void handleOpenDm(uid);
+          }}
+          onGroupCreated={(dm) => {
+            setDms((prev) => (prev.some((d) => d.id === dm.id) ? prev : [dm, ...prev]));
+            setViewMode("dm");
+            setActiveDmId(dm.id);
+            setShowFriends(false);
+          }}
+          onSelectProfile={(uid) => {
+            const target = usersMap.get(uid);
+            if (target) {
+              setShowFriends(false);
+              setProfileTarget(target);
+            }
+          }}
+        />
+      )}
+
+      {showShop && (
+        <ShopModal
+          me={me}
+          items={shopItems}
+          users={users}
+          dailyClaim={dailyClaim}
+          onDailyClaimed={setDailyClaim}
+          onClose={() => setShowShop(false)}
+          onUserUpdated={(updated) => {
+            setMe(updated);
+            setUsers((prev) => prev.map((u) => (u.id === updated.id ? { ...u, ...updated } : u)));
+          }}
+        />
+      )}
+
+      {showQuests && (
+        <QuestsModal
+          me={me}
+          quests={quests}
+          dailyClaim={dailyClaim}
+          onClose={() => setShowQuests(false)}
+          onUserUpdated={(updated) => {
+            setMe(updated);
+            setUsers((prev) => prev.map((u) => (u.id === updated.id ? { ...u, ...updated } : u)));
+          }}
+        />
+      )}
+
+      {showNotifications && (
+        <NotificationsModal
+          notifications={notifications}
+          onClose={() => setShowNotifications(false)}
+          onUpdated={() => void refreshNotifications()}
+          onJumpChannel={(srvId, chId) => {
+            if (srvId && chId) {
+              setViewMode("server");
+              setActiveServerId(srvId);
+              setActiveChannelId(chId);
+            } else if (chId) {
+              setViewMode("dm");
+              setActiveDmId(chId);
+            }
+            setShowNotifications(false);
+          }}
+        />
+      )}
+
+      {showStaffDashboard && (
+        <StaffDashboardModal
+          me={me}
+          backendStatus={backendStatus}
+          onClose={() => setShowStaffDashboard(false)}
+          onUserUpdated={(updated) => {
+            setMe(updated);
+            setUsers((prev) => prev.map((u) => (u.id === updated.id ? { ...u, ...updated } : u)));
+          }}
+        />
+      )}
+
+      {showModApp && (
+        <ModApplicationModal
+          existing={myApplications}
+          onClose={() => setShowModApp(false)}
+          onSubmitted={(app) => {
+            setMyApplications((prev) => [app, ...prev]);
+            showToast("Moderator application submitted.");
+          }}
+        />
+      )}
+
+      {showSupport && <SupportTicketsModal me={me} onClose={() => setShowSupport(false)} />}
+
+      {showInfo && (
+        <InfoPagesModal
+          backendStatus={backendStatus}
+          platformConfig={platformConfig}
+          onClose={() => setShowInfo(false)}
+        />
+      )}
+
+      {reportTarget && (
+        <ReportModal
+          targetType={reportTarget.targetType}
+          targetId={reportTarget.targetId}
+          targetUserId={reportTarget.targetUserId}
+          channelId={reportTarget.channelId}
+          targetLabel={reportTarget.targetLabel}
+          onClose={() => setReportTarget(null)}
+        />
+      )}
+
+      {showStartupSplash && (
+        <StartupSplash
+          playSound={me.settings?.startup?.playSound ?? true}
+          volume={me.settings?.startup?.ringtoneVolume ?? 0.35}
+          onFinish={() => setShowStartupSplash(false)}
         />
       )}
     </div>

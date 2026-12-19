@@ -3,6 +3,7 @@ import {
   Accessibility,
   Bell,
   Check,
+  Download,
   ExternalLink,
   Fingerprint,
   Keyboard,
@@ -19,6 +20,7 @@ import {
   Trash2,
   Upload,
   User,
+  Volume2,
   X,
 } from "lucide-react";
 import { Avatar } from "./Avatar.tsx";
@@ -49,10 +51,12 @@ import {
   type PresenceStatus,
   type ProfileBadge,
   type ProfileEffect,
+  type RingtoneId,
   type Server,
   type SocialLink,
   type UserProfile,
   type UserSettings,
+  type UserV3Extras,
 } from "../types.ts";
 
 interface SettingsModalProps {
@@ -72,6 +76,9 @@ interface SettingsModalProps {
   onPasskeysChange: (passkeys: PasskeySummary[]) => void;
   onLogout: () => void;
   onRevokeDevice: (deviceId: string) => Promise<void>;
+  userExtras?: UserV3Extras;
+  onExtrasUpdated?: (extras: UserV3Extras) => void;
+  onPreviewRingtone?: (id: RingtoneId, volume: number) => void;
 }
 
 type SettingsTab =
@@ -86,11 +93,26 @@ type SettingsTab =
   | "account";
 
 const APP_THEMES: Array<{ id: AppTheme; label: string; swatch: string }> = [
-  { id: "obsidian", label: "Obsidian", swatch: "#191d26" },
-  { id: "midnight", label: "Midnight", swatch: "#11192c" },
+  { id: "operon", label: "OPERON Original", swatch: "#131720" },
+  { id: "midnight", label: "Midnight", swatch: "#0c1222" },
+  { id: "obsidian", label: "Obsidian", swatch: "#151821" },
+  { id: "arctic", label: "Arctic (Light)", swatch: "#f0f4f8" },
+  { id: "ocean", label: "Ocean", swatch: "#0d1f26" },
+  { id: "crimson", label: "Crimson", swatch: "#211216" },
+  { id: "amoled", label: "AMOLED", swatch: "#000000" },
+  { id: "carbon", label: "Carbon", swatch: "#1c1c1e" },
+  { id: "frost", label: "Frost (Light)", swatch: "#f5f7fb" },
+  { id: "compiwer", label: "Compiwer Edition", swatch: "#11131a" },
   { id: "forest", label: "Forest Slate", swatch: "#14201c" },
   { id: "dusk", label: "Warm Dusk", swatch: "#211b1d" },
-  { id: "daylight", label: "Daylight", swatch: "#f2f4f8" },
+  { id: "daylight", label: "Daylight (Light)", swatch: "#f2f4f8" },
+];
+
+const RINGTONE_OPTIONS: Array<{ id: RingtoneId; label: string }> = [
+  { id: "signal", label: "Signal" },
+  { id: "warm_bell", label: "Warm Bell" },
+  { id: "minimal_chime", label: "Minimal Chime" },
+  { id: "soft_arpeggio", label: "Soft Arpeggio" },
 ];
 
 const PRESENCE_OPTIONS: Array<{ id: PresenceStatus; label: string }> = [
@@ -167,6 +189,9 @@ export function SettingsModal({
   onPasskeysChange,
   onLogout,
   onRevokeDevice,
+  userExtras,
+  onExtrasUpdated,
+  onPreviewRingtone,
 }: SettingsModalProps) {
   const [tab, setTab] = useState<SettingsTab>("profile");
   const [profileScope, setProfileScope] = useState<string>("global"); // "global" or serverId
@@ -232,6 +257,20 @@ export function SettingsModal({
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [savedNote, setSavedNote] = useState(false);
+  const [themeMsg, setThemeMsg] = useState<string | null>(null);
+  const [customAccent, setCustomAccent] = useState(userExtras?.customAccent || "");
+  const [customBg, setCustomBg] = useState(userExtras?.customBg || "");
+  const [animationIntensity, setAnimationIntensity] = useState<"full" | "subtle" | "none">(
+    userExtras?.animationIntensity || "full",
+  );
+  const [gamingStatus, setGamingStatus] = useState(userExtras?.gamingStatus || "");
+  const [favoriteGamesText, setFavoriteGamesText] = useState(
+    (userExtras?.favoriteGames || []).join(", "),
+  );
+  const [robloxUrl, setRobloxUrl] = useState(userExtras?.robloxUrl || "");
+  const [profileMusicTitle, setProfileMusicTitle] = useState(userExtras?.profileMusicTitle || "");
+  const [customProfileSlug, setCustomProfileSlug] = useState(userExtras?.customProfileSlug || "");
+  const [exportBusy, setExportBusy] = useState(false);
 
   // Keybind recorder listener
   useEffect(() => {
@@ -313,9 +352,115 @@ export function SettingsModal({
           },
         });
       }
+      if (profileScope === "global" && onExtrasUpdated) {
+        const exResp = await fetch("/api/profile/extras", {
+          method: "PATCH",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            gamingStatus: gamingStatus.trim(),
+            favoriteGames: favoriteGamesText
+              .split(",")
+              .map((g) => g.trim())
+              .filter(Boolean)
+              .slice(0, 8),
+            robloxUrl: robloxUrl.trim(),
+            profileMusicTitle: profileMusicTitle.trim(),
+            customProfileSlug: customProfileSlug.trim(),
+          }),
+        });
+        if (exResp.ok) {
+          const exData = (await exResp.json()) as { extras?: UserV3Extras };
+          if (exData.extras) onExtrasUpdated(exData.extras);
+        }
+      }
       flashSaved();
     } finally {
       setSaving(false);
+    }
+  };
+
+  const saveAppearanceExtras = async (patch: Partial<UserV3Extras>) => {
+    setThemeMsg(null);
+    const resp = await fetch("/api/profile/extras", {
+      method: "PATCH",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    });
+    if (resp.ok) {
+      const d = (await resp.json()) as { extras?: UserV3Extras };
+      if (d.extras && onExtrasUpdated) onExtrasUpdated(d.extras);
+      setThemeMsg("Appearance updated.");
+    }
+  };
+
+  const handleExportTheme = () => {
+    const payload = {
+      appTheme: me.appTheme,
+      customAccent,
+      customBg,
+      animationIntensity,
+      density: settings.accessibility.density,
+      fontScale: settings.accessibility.fontScale,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "operon-theme.json";
+    a.click();
+    URL.revokeObjectURL(url);
+    setThemeMsg("Theme exported to operon-theme.json.");
+  };
+
+  const handleImportTheme = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text()) as {
+        appTheme?: AppTheme;
+        customAccent?: string;
+        customBg?: string;
+        animationIntensity?: "full" | "subtle" | "none";
+      };
+      if (parsed.appTheme && APP_THEMES.some((t) => t.id === parsed.appTheme)) {
+        await onSaveProfile({ appTheme: parsed.appTheme });
+      }
+      const nextAccent = typeof parsed.customAccent === "string" ? parsed.customAccent : "";
+      const nextBg = typeof parsed.customBg === "string" ? parsed.customBg : "";
+      const nextAnim =
+        parsed.animationIntensity === "subtle" || parsed.animationIntensity === "none"
+          ? parsed.animationIntensity
+          : "full";
+      setCustomAccent(nextAccent);
+      setCustomBg(nextBg);
+      setAnimationIntensity(nextAnim);
+      await saveAppearanceExtras({
+        customAccent: nextAccent,
+        customBg: nextBg,
+        animationIntensity: nextAnim,
+      });
+      setThemeMsg("Theme imported successfully.");
+    } catch {
+      setThemeMsg("Invalid theme JSON file.");
+    }
+  };
+
+  const handleExportAccountData = async () => {
+    setExportBusy(true);
+    try {
+      const resp = await fetch("/api/account/export", { credentials: "include" });
+      if (!resp.ok) return;
+      const data = await resp.json();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "operon-account-export.json";
+      a.click();
+      URL.revokeObjectURL(url);
+    } finally {
+      setExportBusy(false);
     }
   };
 
@@ -1029,6 +1174,62 @@ export function SettingsModal({
                         />
                       </label>
                     </div>
+
+                    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
+                      <p className="text-xs font-semibold text-[var(--ink-primary)]">
+                        Profile Extras & Gaming Identity
+                      </p>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <label className="space-y-1">
+                          <span className="text-xs text-[var(--ink-muted)]">Gaming Status</span>
+                          <input
+                            value={gamingStatus}
+                            onChange={(e) => setGamingStatus(e.target.value)}
+                            maxLength={80}
+                            placeholder="Currently playing..."
+                            className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-composer)] px-3 py-1.5 text-xs text-[var(--ink-primary)]"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-xs text-[var(--ink-muted)]">Favorite Games</span>
+                          <input
+                            value={favoriteGamesText}
+                            onChange={(e) => setFavoriteGamesText(e.target.value)}
+                            placeholder="Valorant, Roblox, Minecraft"
+                            className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-composer)] px-3 py-1.5 text-xs text-[var(--ink-primary)]"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-xs text-[var(--ink-muted)]">Roblox Profile URL</span>
+                          <input
+                            value={robloxUrl}
+                            onChange={(e) => setRobloxUrl(e.target.value)}
+                            placeholder="https://www.roblox.com/users/..."
+                            className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-composer)] px-3 py-1.5 text-xs text-[var(--ink-primary)]"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-xs text-[var(--ink-muted)]">Profile Music Note</span>
+                          <input
+                            value={profileMusicTitle}
+                            onChange={(e) => setProfileMusicTitle(e.target.value)}
+                            maxLength={80}
+                            placeholder="Artist — Track"
+                            className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-composer)] px-3 py-1.5 text-xs text-[var(--ink-primary)]"
+                          />
+                        </label>
+                        <label className="space-y-1 sm:col-span-2">
+                          <span className="text-xs text-[var(--ink-muted)]">Custom Profile Slug</span>
+                          <input
+                            value={customProfileSlug}
+                            onChange={(e) => setCustomProfileSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-_]/g, ""))}
+                            maxLength={32}
+                            placeholder="your-handle"
+                            className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-composer)] px-3 py-1.5 font-mono text-xs text-[var(--ink-primary)]"
+                          />
+                        </label>
+                      </div>
+                    </div>
                   </div>
                 )}
               </div>
@@ -1036,25 +1237,127 @@ export function SettingsModal({
 
             {/* APPEARANCE */}
             {tab === "appearance" && (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {APP_THEMES.map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => void onSaveProfile({ appTheme: t.id })}
-                    className={`flex items-center justify-between rounded-xl border p-4 text-left transition ${
-                      me.appTheme === t.id
-                        ? "border-[var(--accent)] bg-[var(--accent)]/10"
-                        : "border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)]"
-                    }`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <span className="h-9 w-9 rounded-lg border border-white/15" style={{ backgroundColor: t.swatch }} />
-                      <span className="text-sm font-semibold text-[var(--ink-primary)]">{t.label}</span>
-                    </div>
-                    {me.appTheme === t.id && <Check className="h-4 w-4 text-[var(--accent-hover)]" />}
-                  </button>
-                ))}
+              <div className="space-y-6">
+                <div>
+                  <p className="mb-3 text-xs font-medium uppercase tracking-wide text-[var(--ink-muted)]">
+                    Official Themes
+                  </p>
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                    {APP_THEMES.map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => void onSaveProfile({ appTheme: t.id })}
+                        className={`flex items-center justify-between rounded-xl border p-3 text-left transition ${
+                          me.appTheme === t.id
+                            ? "border-[var(--accent)] bg-[var(--accent)]/10"
+                            : "border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)]"
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <span
+                            className="h-7 w-7 shrink-0 rounded-md border border-white/15"
+                            style={{ backgroundColor: t.swatch }}
+                          />
+                          <span className="text-xs font-semibold text-[var(--ink-primary)]">
+                            {t.label}
+                          </span>
+                        </div>
+                        {me.appTheme === t.id && (
+                          <Check className="h-4 w-4 shrink-0 text-[var(--accent-hover)]" />
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-4">
+                  <p className="text-xs font-semibold text-[var(--ink-primary)]">
+                    Custom Accent, Background & Motion
+                  </p>
+                  <div className="flex flex-wrap items-center gap-5 text-xs text-[var(--ink-secondary)]">
+                    <label className="flex items-center gap-2">
+                      <span>Accent Override</span>
+                      <input
+                        type="color"
+                        value={customAccent || "#5b73e8"}
+                        onChange={(e) => setCustomAccent(e.target.value)}
+                        className="h-8 w-10 rounded border border-[var(--border-subtle)] bg-transparent"
+                      />
+                    </label>
+                    <label className="flex items-center gap-2">
+                      <span>Background Override</span>
+                      <input
+                        type="color"
+                        value={customBg || "#131720"}
+                        onChange={(e) => setCustomBg(e.target.value)}
+                        className="h-8 w-10 rounded border border-[var(--border-subtle)] bg-transparent"
+                      />
+                    </label>
+                    <label className="flex items-center gap-2">
+                      <span>Animation Intensity</span>
+                      <select
+                        value={animationIntensity}
+                        onChange={(e) =>
+                          setAnimationIntensity(e.target.value as "full" | "subtle" | "none")
+                        }
+                        className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-composer)] px-2.5 py-1.5 text-xs text-[var(--ink-primary)]"
+                      >
+                        <option value="full">Full</option>
+                        <option value="subtle">Subtle</option>
+                        <option value="none">None</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] pt-3">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void saveAppearanceExtras({ customAccent, customBg, animationIntensity })
+                      }
+                      className="rounded-lg bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-ink)]"
+                    >
+                      Apply Overrides
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomAccent("");
+                        setCustomBg("");
+                        setAnimationIntensity("full");
+                        void onSaveProfile({ appTheme: "operon" });
+                        void saveAppearanceExtras({
+                          customAccent: "",
+                          customBg: "",
+                          animationIntensity: "full",
+                        });
+                      }}
+                      className="flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-3 py-1.5 text-xs text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      <span>Reset Default</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleExportTheme}
+                      className="flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-3 py-1.5 text-xs text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      <span>Export JSON</span>
+                    </button>
+                    <label className="flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-3 py-1.5 text-xs text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]">
+                      <Upload className="h-3.5 w-3.5" />
+                      <span>Import JSON</span>
+                      <input
+                        type="file"
+                        accept="application/json"
+                        className="hidden"
+                        onChange={(e) => void handleImportTheme(e.target.files?.[0])}
+                      />
+                    </label>
+                  </div>
+                  {themeMsg && <p className="text-xs text-emerald-300">{themeMsg}</p>}
+                </div>
               </div>
             )}
 
@@ -1286,6 +1589,83 @@ export function SettingsModal({
                       }))
                     }
                   />
+                </div>
+
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
+                  <div className="flex items-center gap-2">
+                    <Volume2 className="h-4 w-4 text-[var(--accent-hover)]" />
+                    <p className="text-xs font-semibold text-[var(--ink-primary)]">
+                      Startup & Ringtone Preferences
+                    </p>
+                  </div>
+                  <div className="divide-y divide-[var(--border-subtle)]">
+                    <Toggle
+                      label="Play startup intro animation"
+                      checked={settings.startup.playAnimation}
+                      onChange={(v) =>
+                        setSettings((prev) => ({
+                          ...prev,
+                          startup: { ...prev.startup, playAnimation: v },
+                        }))
+                      }
+                    />
+                    <Toggle
+                      label="Play startup sound"
+                      checked={settings.startup.playSound}
+                      onChange={(v) =>
+                        setSettings((prev) => ({
+                          ...prev,
+                          startup: { ...prev.startup, playSound: v },
+                        }))
+                      }
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3 pt-1">
+                    <select
+                      value={settings.startup.ringtone}
+                      onChange={(e) =>
+                        setSettings((prev) => ({
+                          ...prev,
+                          startup: { ...prev.startup, ringtone: e.target.value as RingtoneId },
+                        }))
+                      }
+                      className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-composer)] px-3 py-1.5 text-xs text-[var(--ink-primary)]"
+                    >
+                      {RINGTONE_OPTIONS.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.label}
+                        </option>
+                      ))}
+                    </select>
+                    <label className="flex items-center gap-2 text-xs text-[var(--ink-secondary)]">
+                      <span>Volume</span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={settings.startup.ringtoneVolume}
+                        onChange={(e) =>
+                          setSettings((prev) => ({
+                            ...prev,
+                            startup: { ...prev.startup, ringtoneVolume: Number(e.target.value) },
+                          }))
+                        }
+                        className="w-24 accent-[var(--accent)]"
+                      />
+                      <span className="font-mono tabular-nums">{settings.startup.ringtoneVolume}%</span>
+                    </label>
+                    {onPreviewRingtone && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onPreviewRingtone(settings.startup.ringtone, settings.startup.ringtoneVolume)
+                        }
+                        className="rounded-lg border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+                      >
+                        Preview
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             )}
@@ -1669,14 +2049,25 @@ export function SettingsModal({
                   </>
                 )}
 
-                <button
-                  type="button"
-                  onClick={onLogout}
-                  className="flex items-center gap-2 rounded-xl border border-red-500/35 bg-red-500/10 px-4 py-2.5 text-sm font-medium text-red-300 hover:bg-red-500/20"
-                >
-                  <LogOut className="h-4 w-4" />
-                  <span>Sign out of Operon Connect</span>
-                </button>
+                <div className="flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    disabled={exportBusy}
+                    onClick={() => void handleExportAccountData()}
+                    className="flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-2.5 text-sm font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-50"
+                  >
+                    <Download className="h-4 w-4" />
+                    <span>{exportBusy ? "Exporting..." : "Export My Data"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onLogout}
+                    className="flex items-center gap-2 rounded-xl border border-red-500/35 bg-red-500/10 px-4 py-2.5 text-sm font-medium text-red-300 hover:bg-red-500/20"
+                  >
+                    <LogOut className="h-4 w-4" />
+                    <span>Sign out of Operon Connect</span>
+                  </button>
+                </div>
               </div>
             )}
           </div>

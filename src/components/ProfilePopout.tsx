@@ -1,4 +1,4 @@
-import { Ban, ExternalLink, MessageSquare, X } from "lucide-react";
+import { Ban, Crown, ExternalLink, Flag, MessageSquare, Shield, UserPlus, X } from "lucide-react";
 import { Avatar } from "./Avatar.tsx";
 import {
   getNameFontClass,
@@ -14,10 +14,13 @@ interface ProfilePopoutProps {
   isOnline: boolean;
   isSelf: boolean;
   isBlocked?: boolean;
+  isFriend?: boolean;
   server?: Server | null;
   onClose: () => void;
   onStartDm?: (userId: string) => void;
   onToggleBlock?: (userId: string) => void;
+  onAddFriend?: (userId: string) => void;
+  onReportUser?: (user: UserProfile) => void;
   onEditProfile?: () => void;
 }
 
@@ -32,10 +35,13 @@ export function ProfilePopout({
   isOnline,
   isSelf,
   isBlocked = false,
+  isFriend = false,
   server,
   onClose,
   onStartDm,
   onToggleBlock,
+  onAddFriend,
+  onReportUser,
   onEditProfile,
 }: ProfilePopoutProps) {
   const pres = resolveMemberPresentation(user, server?.id);
@@ -110,6 +116,17 @@ export function ProfilePopout({
                 </button>
               ) : (
                 <>
+                  {onAddFriend && !isFriend && !isBlocked && (
+                    <button
+                      type="button"
+                      onClick={() => onAddFriend(user.id)}
+                      title="Send friend request"
+                      className="flex items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--ink-primary)] transition hover:bg-[var(--bg-hover)]"
+                    >
+                      <UserPlus className="h-3.5 w-3.5" />
+                      <span>Add</span>
+                    </button>
+                  )}
                   {onToggleBlock && (
                     <button
                       type="button"
@@ -122,7 +139,19 @@ export function ProfilePopout({
                       }`}
                     >
                       <Ban className="h-3.5 w-3.5" />
-                      <span>{isBlocked ? "Unblock" : "Block"}</span>
+                    </button>
+                  )}
+                  {onReportUser && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onReportUser(user);
+                        onClose();
+                      }}
+                      title="Report user"
+                      className="flex items-center rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] p-1.5 text-[var(--ink-secondary)] transition hover:text-amber-300"
+                    >
+                      <Flag className="h-3.5 w-3.5" />
                     </button>
                   )}
                   {onStartDm && !isBlocked && (
@@ -162,10 +191,31 @@ export function ProfilePopout({
 
           <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-[var(--ink-secondary)]">
             <span>@{user.username}</span>
+            {user.platformRole === "owner" && (
+              <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-300">
+                <Crown className="h-3 w-3" />
+                Owner
+              </span>
+            )}
+            {(user.platformRole === "admin" || user.platformRole === "moderator") && (
+              <span className="inline-flex items-center gap-1 rounded-md border border-[var(--accent)]/35 bg-[var(--accent)]/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--accent-hover)]">
+                <Shield className="h-3 w-3" />
+                {user.platformRole === "admin" ? "Admin" : "Mod"}
+              </span>
+            )}
             {user.pronouns && (
               <>
                 <span aria-hidden="true">·</span>
                 <span>{user.pronouns}</span>
+              </>
+            )}
+            {typeof user.level === "number" && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="tabular-nums text-[var(--ink-muted)]">
+                  Lv {user.level}
+                  {typeof user.xp === "number" ? ` · ${user.xp} XP` : ""}
+                </span>
               </>
             )}
             {server && user.serverProfiles?.[server.id]?.nickname && (

@@ -95,13 +95,11 @@ export function getExpectedOrigins(forwardedHost?: string, hostHeader?: string):
     try {
       origins.add(new URL(appUrl).origin);
     } catch {
-      // Ignore malformed APP_URL
+      // Ignore malformed APP_URL and fall back to forwarded host
     }
   }
-  const hostCandidates = [forwardedHost, hostHeader];
-  for (const raw of hostCandidates) {
-    const host = (raw || "").split(",")[0]?.trim();
-    if (!host || !/^[a-zA-Z0-9.-]+(?::\d{1,5})?$/.test(host)) continue;
+  const host = (forwardedHost || hostHeader || "").split(",")[0]?.trim();
+  if (host) {
     origins.add(`https://${host}`);
     if (host.startsWith("localhost") || host.startsWith("127.0.0.1")) {
       origins.add(`http://${host}`);

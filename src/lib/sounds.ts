@@ -89,3 +89,53 @@ export function playSoundboardEffect(soundId: string): void {
       break;
   }
 }
+
+export const RINGTONE_OPTIONS: Array<{ id: "signal" | "warm_bell" | "minimal_chime" | "soft_arpeggio"; label: string; desc: string }> = [
+  { id: "signal", label: "Signal Pulse", desc: "Crisp two-note call tone tuned for headphones." },
+  { id: "warm_bell", label: "Warm Bell", desc: "Gentle harmonic bell suitable for quiet workspaces." },
+  { id: "minimal_chime", label: "Minimal Chime", desc: "Clean single ascending interval." },
+  { id: "soft_arpeggio", label: "Soft Arpeggio", desc: "Balanced four-note studio motif." },
+];
+
+export function playStartupSound(volume = 65): void {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  const scale = Math.max(0, Math.min(1, volume / 100));
+  if (scale <= 0.01) return;
+  playTone(ctx, 220, 0.55, "sine", 0.09 * scale, 0);
+  playTone(ctx, 329.63, 0.65, "triangle", 0.07 * scale, 0.08);
+  playTone(ctx, 440, 0.75, "sine", 0.08 * scale, 0.16);
+  playTone(ctx, 659.25, 0.9, "sine", 0.06 * scale, 0.28);
+}
+
+export function playRingtone(
+  id: "signal" | "warm_bell" | "minimal_chime" | "soft_arpeggio",
+  volume = 65,
+): void {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  const scale = Math.max(0, Math.min(1, volume / 100));
+  if (scale <= 0.01) return;
+  switch (id) {
+    case "warm_bell":
+      playTone(ctx, 523.25, 0.45, "triangle", 0.14 * scale, 0);
+      playTone(ctx, 783.99, 0.55, "sine", 0.1 * scale, 0.18);
+      break;
+    case "minimal_chime":
+      playTone(ctx, 587.33, 0.25, "sine", 0.12 * scale, 0);
+      playTone(ctx, 880, 0.4, "sine", 0.1 * scale, 0.14);
+      break;
+    case "soft_arpeggio":
+      playTone(ctx, 392.0, 0.22, "sine", 0.09 * scale, 0);
+      playTone(ctx, 493.88, 0.24, "sine", 0.09 * scale, 0.12);
+      playTone(ctx, 587.33, 0.26, "sine", 0.09 * scale, 0.24);
+      playTone(ctx, 783.99, 0.45, "triangle", 0.09 * scale, 0.36);
+      break;
+    case "signal":
+    default:
+      playTone(ctx, 659.25, 0.18, "sine", 0.12 * scale, 0);
+      playTone(ctx, 880.0, 0.26, "sine", 0.12 * scale, 0.22);
+      break;
+  }
+}
+

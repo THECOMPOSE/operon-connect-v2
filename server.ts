@@ -88,8 +88,47 @@ import {
   updateServer,
   updateUserProfile,
   upsertUserFromCompiwer,
+  claimOrVerifyOwner,
+  claimQuestReward,
+  clearUserNotifications,
+  createEmailVerification,
+  createGroupDm,
+  createNotification,
+  createPasswordResetRequest,
+  equipShopItem,
+  getAuditLogs,
+  getUserNotifications,
+  hasClaimedOwner,
+  isStaffRole,
+  listModeratorApplications,
+  listReports,
+  listUserFriends,
+  markAllNotificationsRead,
+  markNotificationRead,
+  purchaseShopItem,
+  removeFriendship,
+  resetLocalPassword,
+  resolveReport,
+  respondFriendRequest,
+  reviewModeratorApplication,
+  sendFriendRequest,
+  setPlatformRole,
+  setUserSuspended,
+  submitModeratorApplication,
+  submitReport,
+  verifyEmailWithCode,
   voteOnPoll,
 } from "./server/store.ts";
+import { getBackendStatus } from "./server/supabaseConfig.ts";
+import { registerV3Routes } from "./server/v3Routes.ts";
+import {
+  getDailyClaimStatus,
+  getFollowingIds,
+  getPlatformConfig,
+  getSavedPostIds,
+  getUserExtras,
+  listAnnouncements,
+} from "./server/v3Store.ts";
 import {
   WEBAUTHN_NONCE_COOKIE,
   consumeWebAuthnChallenge,
@@ -107,7 +146,14 @@ import {
   getVoiceParticipants,
   sendToUser,
 } from "./server/ws.ts";
-import { ALL_PERMISSIONS, type Attachment, type ForumMeta, type PollData } from "./server/types.ts";
+import {
+  ALL_PERMISSIONS,
+  type Attachment,
+  type ForumMeta,
+  type PlatformRole,
+  type PollData,
+  type ReportTargetType,
+} from "./server/types.ts";
 
 const app = express();
 app.set("trust proxy", 1);
@@ -126,6 +172,7 @@ const SESSION_COOKIE_OPTS = {
   httpOnly: true,
   secure: true,
   sameSite: "none" as const,
+  partitioned: true,
   path: "/",
 };
 
@@ -133,6 +180,7 @@ const LOGIN_COOKIE_OPTS = {
   httpOnly: true,
   secure: true,
   sameSite: "none" as const,
+  partitioned: true,
   path: "/api/auth",
 };
 
@@ -140,6 +188,7 @@ const WEBAUTHN_COOKIE_OPTS = {
   httpOnly: true,
   secure: true,
   sameSite: "none" as const,
+  partitioned: true,
   path: "/api/auth/passkey",
   maxAge: 5 * 60 * 1000,
 };
@@ -196,11 +245,42 @@ function requireSameOrigin(req: Request, res: Response, next: NextFunction): voi
 function requireUser(req: Request, res: Response): string | null {
   const sessionId = readCookie(req, SESSION_COOKIE_NAME);
   const session = getSession(sessionId);
-  if (!session || !session.operonUserId || !getUser(session.operonUserId)) {
+  const user = session?.operonUserId ? getUser(session.operonUserId) : null;
+  if (!session || !session.operonUserId || !user) {
     res.status(401).json({ error: "Sign in required." });
     return null;
   }
+  if (user.suspended) {
+    res.status(403).json({
+      error: user.suspendedReason
+        ? `Account suspended: ${user.suspendedReason}`
+        : "Your account is currently suspended.",
+    });
+    return null;
+  }
   return session.operonUserId;
+}
+
+function requireStaff(req: Request, res: Response): string | null {
+  const userId = requireUser(req, res);
+  if (!userId) return null;
+  const user = getUser(userId);
+  if (!user || !isStaffRole(user.platformRole)) {
+    res.status(403).json({ error: "Staff permissions required." });
+    return null;
+  }
+  return userId;
+}
+
+function requireOwner(req: Request, res: Response): string | null {
+  const userId = requireUser(req, res);
+  if (!userId) return null;
+  const user = getUser(userId);
+  if (!user || user.platformRole !== "owner") {
+    res.status(403).json({ error: "Owner permissions required." });
+    return null;
+  }
+  return userId;
 }
 
 // ---------------------------------------------------------------- Compiwer Auth
@@ -928,6 +1008,21 @@ app.get("/api/bootstrap", (req, res) => {
     passkeys: getUserPasskeys(userId),
     onlineUserIds: getOnlineUserIds(),
     voiceParticipants: getVoiceParticipants(),
+    friends: listUserFriends(userId),
+    notifications: getUserNotifications(userId),
+    shopItems: getState().shopItems,
+    quests: getState().quests,
+    myApplications: listModeratorApplications(userId),
+    backendStatus: {
+      ...getBackendStatus(),
+      ownerClaimed: hasClaimedOwner(),
+    },
+    announcements: listAnnouncements(),
+    platformConfig: getPlatformConfig(),
+    dailyClaim: getDailyClaimStatus(userId),
+    followingIds: getFollowingIds(userId),
+    savedPostIds: getSavedPostIds(userId),
+    userExtras: getUserExtras(userId),
   });
 });
 
@@ -1283,6 +1378,50 @@ app.post("/api/messages", requireSameOrigin, (req, res) => {
     return;
   }
   broadcastToChannel(msg.channelId, "message:created", { message: msg });
+  // Emit real-time persistent notifications for mentions & DMs
+  const author = getUser(userId);
+  const lower = (msg.content || "").toLowerCase();
+  const dm = getState().dms[msg.channelId];
+  if (dm) {
+    for (const pid of dm.participantIds) {
+      if (pid === userId) continue;
+      const n = createNotification({
+        userId: pid,
+        kind: "dm",
+        title: dm.isGroup ? `${dm.name} · ${author?.displayName || "Member"}` : author?.displayName || "Direct Message",
+        body: msg.content ? msg.content.slice(0, 140) : "Sent an attachment",
+        linkChannelId: dm.id,
+        linkServerId: null,
+      });
+      sendToUser(pid, "notification:created", { notification: n });
+    }
+  } else if (ch) {
+    const srv = getState().servers[ch.serverId];
+    if (srv) {
+      for (const mid of srv.memberIds) {
+        if (mid === userId) continue;
+        const member = getUser(mid);
+        if (!member || member.blockedUserIds.includes(userId)) continue;
+        const mentioned =
+          lower.includes(`@${member.username.toLowerCase()}`) ||
+          lower.includes(`@${member.displayName.toLowerCase()}`) ||
+          (lower.includes("@everyone") && hasPermission(userId, srv.id, "mention_everyone"));
+        if (mentioned) {
+          const n = createNotification({
+            userId: mid,
+            kind: "mention",
+            title: `${author?.displayName || "Member"} mentioned you in #${ch.name}`,
+            body: msg.content.slice(0, 140),
+            linkChannelId: ch.id,
+            linkServerId: srv.id,
+          });
+          sendToUser(mid, "notification:created", { notification: n });
+        }
+      }
+    }
+  }
+  const updatedMe = getUser(userId);
+  if (updatedMe) sendToUser(userId, "me:updated", { user: updatedMe });
   res.status(201).json({ message: msg });
 });
 
@@ -1493,6 +1632,433 @@ app.get("/api/mentions", (req, res) => {
   res.json({ mentions: getMentionsForUser(userId) });
 });
 
+// ---------------------------------------------------------------- Verification & Password Recovery
+app.post("/api/auth/verification/resend", requireSameOrigin, (req, res) => {
+  const userId = requireUser(req, res);
+  if (!userId) return;
+  const user = getUser(userId);
+  if (!user) {
+    res.status(404).json({ error: "User not found." });
+    return;
+  }
+  if (user.emailVerified) {
+    res.json({ ok: true, alreadyVerified: true });
+    return;
+  }
+  const issued = createEmailVerification(userId);
+  if (!issued) {
+    res.status(400).json({ error: "Could not issue verification code." });
+    return;
+  }
+  const backend = getBackendStatus();
+  res.json({
+    ok: true,
+    expiresAt: issued.expiresAt,
+    deliveryMode: backend.supabaseConfigured ? "supabase" : "local-preview",
+    message: backend.supabaseConfigured
+      ? "Verification email queued via Supabase Auth."
+      : "No email provider is connected in this workspace yet. Confirm using your verification code below.",
+    previewCode: backend.supabaseConfigured ? undefined : issued.code,
+  });
+});
+
+app.post("/api/auth/verification/confirm", requireSameOrigin, (req, res) => {
+  const userId = requireUser(req, res);
+  if (!userId) return;
+  const code = String((req.body as { code?: string } | undefined)?.code || "");
+  if (!verifyEmailWithCode(userId, code)) {
+    res.status(400).json({ error: "Invalid or expired verification code." });
+    return;
+  }
+  const user = getUser(userId);
+  res.json({ ok: true, user });
+});
+
+app.post("/api/auth/recovery/request", requireSameOrigin, (req, res) => {
+  const username = String((req.body as { username?: string } | undefined)?.username || "");
+  if (!username.trim()) {
+    res.status(400).json({ error: "Enter your username to request recovery." });
+    return;
+  }
+  const result = createPasswordResetRequest(username);
+  res.json({
+    ok: result.ok,
+    expiresAt: result.expiresAt,
+    message:
+      "If that local account exists, a recovery request has been logged. Connect Supabase Auth or ask the workspace Owner for reset assistance.",
+  });
+});
+
+app.post("/api/auth/recovery/reset", requireSameOrigin, (req, res) => {
+  const body = (req.body ?? {}) as { username?: string; code?: string; newPassword?: string };
+  const result = resetLocalPassword(body.username || "", body.code || "", body.newPassword || "");
+  if (!result.ok) {
+    res.status(400).json({ error: result.error });
+    return;
+  }
+  res.json({ ok: true });
+});
+
+// ---------------------------------------------------------------- Owner & Staff Administration
+app.post("/api/owner/authenticate", requireSameOrigin, (req, res) => {
+  const userId = requireUser(req, res);
+  if (!userId) return;
+  const accessCode = String((req.body as { accessCode?: string } | undefined)?.accessCode || "");
+  const result = claimOrVerifyOwner(userId, accessCode);
+  if (!result.ok) {
+    res.status(403).json({ error: result.error });
+    return;
+  }
+  broadcastEvent("member:updated", toPublicMember(result.user));
+  sendToUser(userId, "me:updated", { user: result.user });
+  res.json({
+    ok: true,
+    claimed: result.claimed,
+    user: result.user,
+    backendStatus: {
+      ...getBackendStatus(),
+      ownerClaimed: hasClaimedOwner(),
+    },
+  });
+});
+
+app.get("/api/owner/overview", (req, res) => {
+  const userId = requireStaff(req, res);
+  if (!userId) return;
+  const me = getUser(userId);
+  const isOwner = me?.platformRole === "owner";
+  res.json({
+    isOwner,
+    backendStatus: {
+      ...getBackendStatus(),
+      ownerClaimed: hasClaimedOwner(),
+    },
+    users: getAllUsers().map((u) => ({
+      id: u.id,
+      username: u.username,
+      displayName: u.displayName,
+      avatar: u.avatar,
+      platformRole: u.platformRole,
+      coins: u.coins,
+      xp: u.xp,
+      level: u.level,
+      suspended: u.suspended,
+      suspendedReason: u.suspendedReason,
+      emailVerified: u.emailVerified,
+      createdAt: u.createdAt,
+    })),
+    applications: listModeratorApplications(),
+    reports: listReports(),
+    auditLogs: isOwner ? getAuditLogs(100) : [],
+    stats: {
+      totalUsers: getAllUsers().length,
+      totalServers: Object.keys(getState().servers).length,
+      totalMessages: Object.keys(getState().messages).length,
+      openReports: listReports().filter((r) => r.status === "open").length,
+      pendingApplications: listModeratorApplications().filter((a) => a.status === "pending").length,
+    },
+  });
+});
+
+app.patch("/api/owner/users/:targetUserId/role", requireSameOrigin, (req, res) => {
+  const actorId = requireOwner(req, res);
+  if (!actorId) return;
+  const targetUserId = String(req.params["targetUserId"] || "");
+  const role = String((req.body as { role?: string } | undefined)?.role || "");
+  if (role !== "member" && role !== "moderator" && role !== "admin") {
+    res.status(400).json({ error: "Invalid role. Use member, moderator, or admin." });
+    return;
+  }
+  const result = setPlatformRole(actorId, targetUserId, role as PlatformRole);
+  if (!result.ok) {
+    res.status(400).json({ error: result.error });
+    return;
+  }
+  broadcastEvent("member:updated", toPublicMember(result.user));
+  sendToUser(targetUserId, "me:updated", { user: result.user });
+  res.json({ user: toPublicMember(result.user) });
+});
+
+app.post("/api/owner/users/:targetUserId/suspend", requireSameOrigin, (req, res) => {
+  const actorId = requireStaff(req, res);
+  if (!actorId) return;
+  const targetUserId = String(req.params["targetUserId"] || "");
+  const body = (req.body ?? {}) as { suspended?: boolean; reason?: string };
+  const result = setUserSuspended(actorId, targetUserId, Boolean(body.suspended), body.reason || "");
+  if (!result.ok) {
+    res.status(403).json({ error: result.error });
+    return;
+  }
+  broadcastEvent("member:updated", toPublicMember(result.user));
+  res.json({ user: toPublicMember(result.user) });
+});
+
+// ---------------------------------------------------------------- Moderator Applications & Reports
+app.get("/api/applications", (req, res) => {
+  const userId = requireUser(req, res);
+  if (!userId) return;
+  const me = getUser(userId);
+  const all = Boolean(me && isStaffRole(me.platformRole));
+  res.json({ applications: listModeratorApplications(all ? undefined : userId) });
+});
+
+app.post("/api/applications", requireSameOrigin, (req, res) => {
+  const userId = requireUser(req, res);
+  if (!userId) return;
+  const body = (req.body ?? {}) as { motivation?: string; experience?: string; availability?: string };
+  const result = submitModeratorApplication(userId, {
+    motivation: body.motivation || "",
+    experience: body.experience || "",
+    availability: body.availability || "",
+  });
+  if (!result.ok) {
+    res.status(400).json({ error: result.error });
+    return;
+  }
+  res.status(201).json({ application: result.application });
+});
+
+app.post("/api/applications/:id/review", requireSameOrigin, (req, res) => {
+  const actorId = requireOwner(req, res);
+  if (!actorId) return;
+  const body = (req.body ?? {}) as { decision?: string; reviewNote?: string };
+  if (body.decision !== "approved" && body.decision !== "rejected") {
+    res.status(400).json({ error: "Decision must be approved or rejected." });
+    return;
+  }
+  const result = reviewModeratorApplication(
+    actorId,
+    String(req.params["id"] || ""),
+    body.decision,
+    body.reviewNote || "",
+  );
+  if (!result.ok) {
+    res.status(400).json({ error: result.error });
+    return;
+  }
+  if (result.promotedUser) {
+    broadcastEvent("member:updated", toPublicMember(result.promotedUser));
+    sendToUser(result.promotedUser.id, "me:updated", { user: result.promotedUser });
+  }
+  res.json({ application: result.application });
+});
+
+app.post("/api/reports", requireSameOrigin, (req, res) => {
+  const userId = requireUser(req, res);
+  if (!userId) return;
+  const body = (req.body ?? {}) as {
+    targetType?: string;
+    targetId?: string;
+    targetUserId?: string | null;
+    channelId?: string | null;
+    reason?: string;
+    details?: string;
+  };
+  const result = submitReport(userId, {
+    targetType: (body.targetType === "message" ? "message" : "user") as ReportTargetType,
+    targetId: body.targetId || "",
+    targetUserId: body.targetUserId ?? null,
+    channelId: body.channelId ?? null,
+    reason: body.reason || "",
+    details: body.details || "",
+  });
+  if (!result.ok) {
+    res.status(400).json({ error: result.error });
+    return;
+  }
+  res.status(201).json({ report: result.report });
+});
+
+app.get("/api/reports", (req, res) => {
+  const userId = requireStaff(req, res);
+  if (!userId) return;
+  res.json({ reports: listReports() });
+});
+
+app.post("/api/reports/:id/resolve", requireSameOrigin, (req, res) => {
+  const actorId = requireStaff(req, res);
+  if (!actorId) return;
+  const body = (req.body ?? {}) as { status?: string; resolutionNote?: string };
+  if (body.status !== "resolved" && body.status !== "dismissed") {
+    res.status(400).json({ error: "Status must be resolved or dismissed." });
+    return;
+  }
+  const result = resolveReport(actorId, String(req.params["id"] || ""), body.status, body.resolutionNote || "");
+  if (!result.ok) {
+    res.status(400).json({ error: result.error });
+    return;
+  }
+  res.json({ report: result.report });
+});
+
+// ---------------------------------------------------------------- Friends & Group Messages
+app.get("/api/friends", (req, res) => {
+  const userId = requireUser(req, res);
+  if (!userId) return;
+  res.json({ friends: listUserFriends(userId) });
+});
+
+app.post("/api/friends/request", requireSameOrigin, (req, res) => {
+  const userId = requireUser(req, res);
+  if (!userId) return;
+  const targetUserId = String((req.body as { targetUserId?: string } | undefined)?.targetUserId || "");
+  const result = sendFriendRequest(userId, targetUserId);
+  if (!result.ok) {
+    res.status(400).json({ error: result.error });
+    return;
+  }
+  sendToUser(userId, "friend:updated", { friendship: result.friendship });
+  sendToUser(targetUserId, "friend:updated", { friendship: result.friendship });
+  sendToUser(targetUserId, "notification:created", { notification: result.notification });
+  const updatedMe = getUser(userId);
+  if (updatedMe) sendToUser(userId, "me:updated", { user: updatedMe });
+  res.status(201).json({ friendship: result.friendship });
+});
+
+app.post("/api/friends/:id/respond", requireSameOrigin, (req, res) => {
+  const userId = requireUser(req, res);
+  if (!userId) return;
+  const action = String((req.body as { action?: string } | undefined)?.action || "");
+  if (action !== "accept" && action !== "decline") {
+    res.status(400).json({ error: "Action must be accept or decline." });
+    return;
+  }
+  const result = respondFriendRequest(userId, String(req.params["id"] || ""), action);
+  if (!result.ok) {
+    res.status(400).json({ error: result.error });
+    return;
+  }
+  sendToUser(result.friendship.requesterId, "friend:updated", { friendship: result.friendship });
+  sendToUser(result.friendship.recipientId, "friend:updated", { friendship: result.friendship });
+  if (result.notification) {
+    sendToUser(result.friendship.requesterId, "notification:created", { notification: result.notification });
+  }
+  res.json({ friendship: result.friendship });
+});
+
+app.delete("/api/friends/:id", requireSameOrigin, (req, res) => {
+  const userId = requireUser(req, res);
+  if (!userId) return;
+  const removed = removeFriendship(userId, String(req.params["id"] || ""));
+  if (!removed) {
+    res.status(404).json({ error: "Friendship not found." });
+    return;
+  }
+  sendToUser(removed.requesterId, "friend:removed", { id: removed.id });
+  sendToUser(removed.recipientId, "friend:removed", { id: removed.id });
+  res.json({ ok: true, id: removed.id });
+});
+
+app.post("/api/dms/group", requireSameOrigin, (req, res) => {
+  const userId = requireUser(req, res);
+  if (!userId) return;
+  const body = (req.body ?? {}) as { participantIds?: string[]; name?: string };
+  const participantIds = Array.isArray(body.participantIds)
+    ? body.participantIds.filter((id): id is string => typeof id === "string")
+    : [];
+  const result = createGroupDm(userId, participantIds, body.name || "");
+  if (!result.ok) {
+    res.status(400).json({ error: result.error });
+    return;
+  }
+  broadcastEvent("dm:created", { dm: result.dm }, new Set(result.dm.participantIds));
+  res.status(201).json({ dm: result.dm });
+});
+
+// ---------------------------------------------------------------- Persistent Notifications
+app.get("/api/notifications", (req, res) => {
+  const userId = requireUser(req, res);
+  if (!userId) return;
+  res.json({ notifications: getUserNotifications(userId) });
+});
+
+app.post("/api/notifications/:id/read", requireSameOrigin, (req, res) => {
+  const userId = requireUser(req, res);
+  if (!userId) return;
+  markNotificationRead(userId, String(req.params["id"] || ""));
+  res.json({ ok: true });
+});
+
+app.post("/api/notifications/read-all", requireSameOrigin, (req, res) => {
+  const userId = requireUser(req, res);
+  if (!userId) return;
+  const count = markAllNotificationsRead(userId);
+  res.json({ ok: true, count });
+});
+
+app.delete("/api/notifications", requireSameOrigin, (req, res) => {
+  const userId = requireUser(req, res);
+  if (!userId) return;
+  clearUserNotifications(userId);
+  res.json({ ok: true });
+});
+
+// ---------------------------------------------------------------- OPERON Shop & Quests
+app.get("/api/shop", (req, res) => {
+  const userId = requireUser(req, res);
+  if (!userId) return;
+  const me = getUser(userId);
+  res.json({
+    items: getState().shopItems,
+    coins: me?.coins ?? 0,
+    ownedShopItemIds: me?.ownedShopItemIds ?? [],
+  });
+});
+
+app.post("/api/shop/:itemId/purchase", requireSameOrigin, (req, res) => {
+  const userId = requireUser(req, res);
+  if (!userId) return;
+  const result = purchaseShopItem(userId, String(req.params["itemId"] || ""));
+  if (!result.ok) {
+    res.status(400).json({ error: result.error });
+    return;
+  }
+  broadcastEvent("member:updated", toPublicMember(result.user));
+  sendToUser(userId, "me:updated", { user: result.user });
+  sendToUser(userId, "notification:created", { notification: result.notification });
+  res.json({ user: result.user, item: result.item, notification: result.notification });
+});
+
+app.post("/api/shop/:itemId/equip", requireSameOrigin, (req, res) => {
+  const userId = requireUser(req, res);
+  if (!userId) return;
+  const result = equipShopItem(userId, String(req.params["itemId"] || ""));
+  if (!result.ok) {
+    res.status(400).json({ error: result.error });
+    return;
+  }
+  broadcastEvent("member:updated", toPublicMember(result.user));
+  sendToUser(userId, "me:updated", { user: result.user });
+  res.json({ user: result.user });
+});
+
+app.get("/api/quests", (req, res) => {
+  const userId = requireUser(req, res);
+  if (!userId) return;
+  const me = getUser(userId);
+  res.json({
+    quests: getState().quests,
+    questProgress: me?.questProgress ?? {},
+    xp: me?.xp ?? 0,
+    level: me?.level ?? 1,
+    coins: me?.coins ?? 0,
+  });
+});
+
+app.post("/api/quests/:questId/claim", requireSameOrigin, (req, res) => {
+  const userId = requireUser(req, res);
+  if (!userId) return;
+  const result = claimQuestReward(userId, String(req.params["questId"] || ""));
+  if (!result.ok) {
+    res.status(400).json({ error: result.error });
+    return;
+  }
+  broadcastEvent("member:updated", toPublicMember(result.user));
+  sendToUser(userId, "me:updated", { user: result.user });
+  sendToUser(userId, "notification:created", { notification: result.notification });
+  res.json({ user: result.user, quest: result.quest, notification: result.notification });
+});
+
 // ---------------------------------------------------------------- Safe File Uploads
 app.post(
   "/api/uploads",
@@ -1577,13 +2143,48 @@ app.get("/api/uploads/:uploadId", (req, res) => {
   fs.createReadStream(resolved).pipe(res);
 });
 
+registerV3Routes(app, {
+  requireSameOrigin,
+  requireUser,
+  requireStaff,
+  requireOwner,
+  broadcastEvent,
+  sendToUser,
+});
+
 // ---------------------------------------------------------------- Server Startup
 async function startServer() {
   const port = Number(process.env["PORT"] || 3000);
   if (process.env["NODE_ENV"] !== "production") {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, hmr: false, ws: false },
       appType: "spa",
+    });
+    // Vite 8 middleware mode still injects /@vite/client which tries to open an
+    // HMR WebSocket even when hmr:false and ws:false are configured. Keep all
+    // client exports (updateStyle, removeStyle, createHotContext, etc.) intact
+    // and only disable the unconditional transport.connect() call.
+    app.get("/@vite/client", async (_req, res, next) => {
+      try {
+        const result = await vite.transformRequest("/@vite/client");
+        if (!result?.code) {
+          next();
+          return;
+        }
+        const patched = result.code
+          .replace(
+            /transport\.connect\(createHMRHandler\(handleMessage\)\);/,
+            "/* HMR disabled */ void 0;",
+          )
+          .replace(
+            /else throw new SendBeforeConnectError\("send was called before connect"\);/,
+            "else return;",
+          );
+        res.setHeader("Content-Type", "application/javascript");
+        res.send(patched);
+      } catch (err) {
+        next(err);
+      }
     });
     app.use(vite.middlewares);
   } else {

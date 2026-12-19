@@ -1,6 +1,19 @@
 export type PresenceStatus = "online" | "idle" | "dnd" | "offline";
 export type ChannelType = "text" | "voice" | "forum";
-export type AppTheme = "obsidian" | "midnight" | "forest" | "dusk" | "daylight";
+export type AppTheme =
+  | "operon"
+  | "obsidian"
+  | "midnight"
+  | "arctic"
+  | "ocean"
+  | "crimson"
+  | "amoled"
+  | "carbon"
+  | "frost"
+  | "compiwer"
+  | "forest"
+  | "dusk"
+  | "daylight";
 export type AvatarFrame =
   | "none"
   | "cobalt"
@@ -16,6 +29,27 @@ export type NameFont = "sans" | "mono" | "serif" | "display";
 export type ProfileEffect = "none" | "aurora" | "starlight" | "sheen" | "ember";
 export type ChatDensity = "cozy" | "compact" | "spacious";
 export type DmPolicy = "everyone" | "members" | "closed";
+export type PlatformRole = "member" | "moderator" | "admin" | "owner";
+export type RingtoneId = "signal" | "warm_bell" | "minimal_chime" | "soft_arpeggio";
+export type FriendRequestStatus = "pending" | "accepted" | "declined";
+export type NotificationKind =
+  | "mention"
+  | "friend_request"
+  | "friend_accept"
+  | "dm"
+  | "quest"
+  | "shop"
+  | "gift"
+  | "social"
+  | "gaming"
+  | "announcement"
+  | "ticket"
+  | "moderation"
+  | "staff"
+  | "system";
+export type ShopCategory = "banner" | "frame" | "effect" | "badge" | "nameplate" | "theme";
+export type QuestMetric = "messages_sent" | "friends_or_dm" | "profile_updated" | "social_post" | "daily_checkin";
+export type ReportTargetType = "user" | "message" | "post";
 export type RolePermission =
   | "manage_server"
   | "manage_channels"
@@ -115,6 +149,12 @@ export interface UserSettings {
     showTyping: boolean;
     blurMedia: boolean;
   };
+  startup: {
+    playAnimation: boolean;
+    playSound: boolean;
+    ringtone: RingtoneId;
+    ringtoneVolume: number;
+  };
   keybinds: KeybindMap;
 }
 
@@ -159,6 +199,12 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
     dmPolicy: "everyone",
     showTyping: true,
     blurMedia: false,
+  },
+  startup: {
+    playAnimation: true,
+    playSound: true,
+    ringtone: "signal",
+    ringtoneVolume: 65,
   },
   keybinds: { ...DEFAULT_KEYBINDS },
 };
@@ -244,7 +290,114 @@ export interface UserProfile {
   blockedUserIds: string[];
   settings: UserSettings;
   authSource?: "compiwer" | "local";
+  platformRole: PlatformRole;
+  emailVerified: boolean;
+  coins: number;
+  xp: number;
+  level: number;
+  ownedShopItemIds: string[];
+  questProgress: Record<string, UserQuestState>;
+  suspended: boolean;
+  suspendedReason: string;
   createdAt: number;
+}
+
+export interface FriendEntry {
+  id: string;
+  requesterId: string;
+  recipientId: string;
+  status: FriendRequestStatus;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface NotificationItem {
+  id: string;
+  userId: string;
+  kind: NotificationKind;
+  title: string;
+  body: string;
+  linkChannelId?: string | null;
+  linkServerId?: string | null;
+  read: boolean;
+  createdAt: number;
+}
+
+export interface ShopItem {
+  id: string;
+  name: string;
+  description: string;
+  category: ShopCategory;
+  priceCoins: number;
+  previewValue: string;
+  accentColor: string;
+  collection?: string;
+  limited?: boolean;
+  available: boolean;
+}
+
+export interface QuestDef {
+  id: string;
+  title: string;
+  description: string;
+  metric: QuestMetric;
+  target: number;
+  rewardXp: number;
+  rewardCoins: number;
+  cadence?: "daily" | "weekly" | "milestone";
+}
+
+export interface UserQuestState {
+  progress: number;
+  claimed: boolean;
+  claimedAt: number | null;
+}
+
+export interface ModeratorApplication {
+  id: string;
+  userId: string;
+  motivation: string;
+  experience: string;
+  availability: string;
+  status: "pending" | "approved" | "rejected";
+  reviewerId: string | null;
+  reviewNote: string;
+  createdAt: number;
+  reviewedAt: number | null;
+}
+
+export interface ReportRecord {
+  id: string;
+  reporterId: string;
+  targetType: ReportTargetType;
+  targetId: string;
+  targetUserId: string | null;
+  channelId: string | null;
+  reason: string;
+  details: string;
+  status: "open" | "resolved" | "dismissed";
+  reviewerId: string | null;
+  resolutionNote: string;
+  createdAt: number;
+  resolvedAt: number | null;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  actorId: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  summary: string;
+  createdAt: number;
+}
+
+export interface BackendStatusInfo {
+  mode: "supabase" | "local-persistent";
+  supabaseConfigured: boolean;
+  ownerEnvConfigured: boolean;
+  ownerClaimed: boolean;
+  schemaPath: string;
 }
 
 export interface Attachment {
@@ -407,6 +560,8 @@ export interface DirectMessageChannel {
   id: string;
   participantIds: string[];
   name: string;
+  isGroup?: boolean;
+  ownerId?: string | null;
   createdAt: number;
 }
 
@@ -445,4 +600,156 @@ export interface BootstrapResponse {
   passkeys: PasskeySummary[];
   onlineUserIds: string[];
   voiceParticipants: VoiceParticipant[];
+  friends: FriendEntry[];
+  notifications: NotificationItem[];
+  shopItems: ShopItem[];
+  quests: QuestDef[];
+  myApplications: ModeratorApplication[];
+  backendStatus: BackendStatusInfo;
+  // V3 Bootstrap Fields
+  announcements?: PlatformAnnouncement[];
+  platformConfig?: PlatformConfig;
+  dailyClaim?: { lastClaimDate: string; streak: number; canClaimToday: boolean };
+  followingIds?: string[];
+  savedPostIds?: string[];
+  userExtras?: UserV3Extras;
 }
+
+export interface UserV3Extras {
+  favoriteGames: string[];
+  gamingStatus: string;
+  robloxUrl: string;
+  profileMusicTitle: string;
+  customProfileSlug: string;
+  creatorVerified: boolean;
+  creatorApplied: boolean;
+  customAccent: string;
+  customBg: string;
+  animationIntensity: "full" | "subtle" | "none";
+}
+
+export interface SocialComment {
+  id: string;
+  authorId: string;
+  content: string;
+  createdAt: number;
+}
+
+export interface SocialPost {
+  id: string;
+  authorId: string;
+  content: string;
+  images: string[];
+  hashtags: string[];
+  visibility: "public" | "followers" | "community";
+  communityId: string | null;
+  likes: string[];
+  comments: SocialComment[];
+  scheduledFor: number | null;
+  createdAt: number;
+}
+
+export interface LfgListing {
+  id: string;
+  creatorId: string;
+  gameTitle: string;
+  region: string;
+  mode: string;
+  summary: string;
+  slotsTotal: number;
+  memberIds: string[];
+  startsAt: number | null;
+  createdAt: number;
+}
+
+export interface PurchaseRecord {
+  id: string;
+  buyerId: string;
+  recipientId: string;
+  itemId: string;
+  itemName: string;
+  priceCoins: number;
+  isGift: boolean;
+  createdAt: number;
+}
+
+export interface LabFeature {
+  id: string;
+  title: string;
+  description: string;
+  stage: "prototype" | "beta" | "release-candidate";
+  enabledByDefault: boolean;
+}
+
+export interface LabSuggestion {
+  id: string;
+  authorId: string;
+  title: string;
+  details: string;
+  status: "open" | "planned" | "shipped";
+  createdAt: number;
+}
+
+export interface BugReport {
+  id: string;
+  authorId: string;
+  title: string;
+  steps: string;
+  severity: "low" | "medium" | "high";
+  status: "open" | "triaged" | "resolved";
+  createdAt: number;
+}
+
+export interface SupportTicketReply {
+  id: string;
+  authorId: string;
+  isStaff: boolean;
+  message: string;
+  createdAt: number;
+}
+
+export interface SupportTicket {
+  id: string;
+  userId: string;
+  subject: string;
+  category: "account" | "billing" | "safety" | "bug" | "other";
+  status: "open" | "in_progress" | "resolved" | "closed";
+  assignedToId: string | null;
+  replies: SupportTicketReply[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface PlatformAnnouncement {
+  id: string;
+  authorId: string;
+  title: string;
+  body: string;
+  severity: "info" | "update" | "maintenance";
+  createdAt: number;
+}
+
+export interface PlatformConfig {
+  maintenanceMode: boolean;
+  maintenanceMessage: string;
+  featureFlags: Record<string, boolean>;
+}
+
+export interface ServerErrorLog {
+  id: string;
+  route: string;
+  message: string;
+  createdAt: number;
+}
+
+export interface LeaderboardEntry {
+  userId: string;
+  displayName: string;
+  username: string;
+  avatar: string;
+  xp: number;
+  level: number;
+  streak: number;
+  platformRole: PlatformRole;
+}
+

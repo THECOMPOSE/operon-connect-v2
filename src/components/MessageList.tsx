@@ -4,10 +4,12 @@ import {
   Bookmark,
   Bot,
   Check,
+  Copy,
   CornerUpLeft,
   Download,
   Eye,
   FileText,
+  Flag,
   Hash,
   MessageSquare,
   Pencil,
@@ -50,6 +52,8 @@ interface MessageListProps {
   onVotePoll?: (messageId: string, optionId: string) => void;
   onEdit: (messageId: string, content: string) => Promise<void>;
   onDelete: (messageId: string) => void;
+  onCopyMessage?: (content: string) => void;
+  onReportMessage?: (msg: Message) => void;
   onOpenProfile: (user: UserProfile) => void;
   onAddCustomEmoji: (name: string, symbol: string) => Promise<void>;
   compact?: boolean;
@@ -79,6 +83,8 @@ export function MessageList({
   onVotePoll,
   onEdit,
   onDelete,
+  onCopyMessage,
+  onReportMessage,
   onOpenProfile,
   onAddCustomEmoji,
   compact = false,
@@ -86,6 +92,7 @@ export function MessageList({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState("");
   const [reactionTargetId, setReactionTargetId] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [revealedBlocked, setRevealedBlocked] = useState<Set<string>>(new Set());
   const [revealedMedia, setRevealedMedia] = useState<Set<string>>(new Set());
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -560,6 +567,40 @@ export function MessageList({
                 >
                   <Pin className="h-3.5 w-3.5" />
                 </button>
+                {msg.content && (
+                  <button
+                    type="button"
+                    title="Copy message"
+                    onClick={() => {
+                      if (onCopyMessage) {
+                        onCopyMessage(msg.content);
+                      } else {
+                        void navigator.clipboard?.writeText(msg.content);
+                      }
+                      setCopiedId(msg.id);
+                      window.setTimeout(() => {
+                        setCopiedId((cur) => (cur === msg.id ? null : cur));
+                      }, 1500);
+                    }}
+                    className="rounded-md p-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                  >
+                    {copiedId === msg.id ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-400" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                )}
+                {onReportMessage && msg.authorId !== meId && !msg.authorOverride && (
+                  <button
+                    type="button"
+                    title="Report message"
+                    onClick={() => onReportMessage(msg)}
+                    className="rounded-md p-1.5 text-[var(--ink-secondary)] hover:bg-amber-500/15 hover:text-amber-300"
+                  >
+                    <Flag className="h-3.5 w-3.5" />
+                  </button>
+                )}
                 {canEdit && (
                   <button
                     type="button"

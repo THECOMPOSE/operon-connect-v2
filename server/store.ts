@@ -8,6 +8,7 @@ import {
   DEFAULT_USER_SETTINGS,
   type AppTheme,
   type Attachment,
+  type AuditLogEntry,
   type AuthorOverride,
   type AvatarFrame,
   type Channel,
@@ -15,18 +16,29 @@ import {
   type DirectMessageChannel,
   type DmPolicy,
   type ForumMeta,
+  type FriendEntry,
   type Message,
+  type ModeratorApplication,
   type NameFont,
+  type NotificationItem,
+  type NotificationKind,
   type PasskeyRecord,
   type PersistedState,
+  type PlatformRole,
   type PollData,
   type PresenceStatus,
   type ProfileBadge,
   type ProfileEffect,
+  type QuestDef,
+  type QuestMetric,
+  type ReportRecord,
+  type ReportTargetType,
+  type RingtoneId,
   type Role,
   type RolePermission,
   type ScheduledMessage,
   type Server,
+  type ShopItem,
   type SocialLink,
   type UserProfile,
   type UserSettings,
@@ -93,17 +105,156 @@ export const DEFAULT_EMOJIS = [
 
 const DEFAULT_MEMBER_PERMS: RolePermission[] = ["create_polls", "pin_messages", "mention_everyone"];
 
+export const DEFAULT_SHOP_ITEMS: ShopItem[] = [
+  {
+    id: "shop-copper-horizon",
+    name: "Copper Horizon",
+    description: "Signature sunset profile banner inspired by warm dusk palettes.",
+    category: "banner",
+    priceCoins: 120,
+    previewValue: BANNER_COPPER,
+    accentColor: "#d48255",
+    collection: "Core",
+    available: true,
+  },
+  {
+    id: "shop-aurora-pulse",
+    name: "Aurora Pulse",
+    description: "Subtle ambient aurora profile effect displayed on your member card.",
+    category: "effect",
+    priceCoins: 180,
+    previewValue: "aurora",
+    accentColor: "#5b73e8",
+    collection: "Core",
+    available: true,
+  },
+  {
+    id: "shop-prism-frame",
+    name: "Prism Ring",
+    description: "Polished iridescent avatar border visible across channels and profiles.",
+    category: "frame",
+    priceCoins: 150,
+    previewValue: "prism",
+    accentColor: "#3ea37f",
+    collection: "Core",
+    available: true,
+  },
+  {
+    id: "shop-starlight-drift",
+    name: "Starlight Drift",
+    description: "Minimal starfield shimmer across your floating profile card.",
+    category: "effect",
+    priceCoins: 220,
+    previewValue: "starlight",
+    accentColor: "#6382ff",
+    collection: "V3 Launch",
+    limited: true,
+    available: true,
+  },
+  {
+    id: "shop-monolith-frame",
+    name: "Monolith Ring",
+    description: "Clean graphite frame designed for high-contrast dark themes.",
+    category: "frame",
+    priceCoins: 140,
+    previewValue: "monolith",
+    accentColor: "#94a3b8",
+    collection: "V3 Launch",
+    available: true,
+  },
+  {
+    id: "shop-ember-glow",
+    name: "Ember Halo",
+    description: "Subtle warm ambient lighting effect for your profile header.",
+    category: "effect",
+    priceCoins: 240,
+    previewValue: "ember",
+    accentColor: "#dc2626",
+    collection: "Seasonal",
+    limited: true,
+    available: true,
+  },
+];
+
+export const DEFAULT_QUESTS: QuestDef[] = [
+  {
+    id: "quest-first-words",
+    title: "First Words",
+    description: "Send 3 messages in any community channel.",
+    metric: "messages_sent",
+    target: 3,
+    rewardXp: 120,
+    rewardCoins: 150,
+    cadence: "milestone",
+  },
+  {
+    id: "quest-connect-network",
+    title: "Connect the Network",
+    description: "Send a friend request or open a direct message.",
+    metric: "friends_or_dm",
+    target: 1,
+    rewardXp: 100,
+    rewardCoins: 125,
+    cadence: "milestone",
+  },
+  {
+    id: "quest-make-it-yours",
+    title: "Make It Yours",
+    description: "Customize your bio, status, avatar, or theme.",
+    metric: "profile_updated",
+    target: 1,
+    rewardXp: 80,
+    rewardCoins: 100,
+    cadence: "milestone",
+  },
+  {
+    id: "quest-daily-checkin",
+    title: "Daily Check-In",
+    description: "Claim your daily login reward to build a streak.",
+    metric: "daily_checkin",
+    target: 1,
+    rewardXp: 60,
+    rewardCoins: 75,
+    cadence: "daily",
+  },
+  {
+    id: "quest-social-voice",
+    title: "Share on Social",
+    description: "Publish a post in the community Social feed.",
+    metric: "social_post",
+    target: 1,
+    rewardXp: 110,
+    rewardCoins: 130,
+    cadence: "weekly",
+  },
+];
+
+export function computeLevel(xp: number): number {
+  return Math.max(1, Math.floor(Math.max(0, xp) / 250) + 1);
+}
+
 function cloneDefaultSettings(): UserSettings {
   return {
     accessibility: { ...DEFAULT_USER_SETTINGS.accessibility },
     audioVideo: { ...DEFAULT_USER_SETTINGS.audioVideo },
     notifications: { ...DEFAULT_USER_SETTINGS.notifications },
     privacy: { ...DEFAULT_USER_SETTINGS.privacy },
+    startup: { ...DEFAULT_USER_SETTINGS.startup },
     keybinds: { ...DEFAULT_KEYBINDS },
   };
 }
 
 function hydrateUser(user: UserProfile): UserProfile {
+  const xp = typeof user.xp === "number" && Number.isFinite(user.xp) && user.xp >= 0 ? Math.floor(user.xp) : 0;
+  const coins =
+    typeof user.coins === "number" && Number.isFinite(user.coins) && user.coins >= 0 ? Math.floor(user.coins) : 250;
+  const platformRole: PlatformRole =
+    user.platformRole === "owner" ||
+    user.platformRole === "admin" ||
+    user.platformRole === "moderator"
+      ? user.platformRole
+      : "member";
+
   return {
     ...user,
     nameGradientFrom: user.nameGradientFrom ?? "",
@@ -118,6 +269,18 @@ function hydrateUser(user: UserProfile): UserProfile {
     serverProfiles: user.serverProfiles ?? {},
     bookmarks: Array.isArray(user.bookmarks) ? user.bookmarks : [],
     blockedUserIds: Array.isArray(user.blockedUserIds) ? user.blockedUserIds : [],
+    platformRole,
+    emailVerified:
+      typeof user.emailVerified === "boolean"
+        ? user.emailVerified
+        : user.authSource === "compiwer" && Boolean(user.email),
+    coins,
+    xp,
+    level: computeLevel(xp),
+    ownedShopItemIds: Array.isArray(user.ownedShopItemIds) ? user.ownedShopItemIds : [],
+    questProgress: user.questProgress && typeof user.questProgress === "object" ? user.questProgress : {},
+    suspended: Boolean(user.suspended),
+    suspendedReason: typeof user.suspendedReason === "string" ? user.suspendedReason : "",
     settings: {
       accessibility: {
         ...DEFAULT_USER_SETTINGS.accessibility,
@@ -134,6 +297,10 @@ function hydrateUser(user: UserProfile): UserProfile {
       privacy: {
         ...DEFAULT_USER_SETTINGS.privacy,
         ...(user.settings?.privacy ?? {}),
+      },
+      startup: {
+        ...DEFAULT_USER_SETTINGS.startup,
+        ...(user.settings?.startup ?? {}),
       },
       keybinds: {
         ...DEFAULT_KEYBINDS,
@@ -403,7 +570,97 @@ function createInitialState(): PersistedState {
     scheduledMessages: {},
     emojis: [...DEFAULT_EMOJIS],
     uploads: {},
+    ownerClaimHash: null,
+    friendships: {},
+    notifications: {},
+    shopItems: [...DEFAULT_SHOP_ITEMS],
+    quests: [...DEFAULT_QUESTS],
+    moderatorApplications: {},
+    reports: {},
+    auditLogs: [],
+    passwordResets: {},
+    emailVerifications: {},
+    socialPosts: {},
+    savedPostIds: {},
+    follows: {},
+    lfgListings: {},
+    purchaseHistory: [],
+    dailyClaims: {},
+    labFeatures: [
+      {
+        id: "lab-compact-feed",
+        title: "Compact Social Feed",
+        description: "Denser post spacing for faster scanning across community updates.",
+        stage: "beta",
+        enabledByDefault: false,
+      },
+      {
+        id: "lab-keyboard-hints",
+        title: "Inline Shortcut Hints",
+        description: "Show subtle keyboard shortcut hints inside navigation controls.",
+        stage: "prototype",
+        enabledByDefault: true,
+      },
+      {
+        id: "lab-split-panel",
+        title: "Resizable Workspace Panels",
+        description: "Drag dividers to adjust the sidebar and member panel widths.",
+        stage: "release-candidate",
+        enabledByDefault: true,
+      },
+    ],
+    labVotes: {},
+    labEnrolled: {},
+    labSuggestions: [],
+    bugReports: [],
+    supportTickets: {},
+    announcements: [],
+    platformConfig: {
+      maintenanceMode: false,
+      maintenanceMessage: "Scheduled platform maintenance is in progress.",
+      featureFlags: {
+        socialFeed: true,
+        gamingLfg: true,
+        shopGifting: true,
+        creatorDashboard: true,
+        labsBeta: true,
+      },
+    },
+    errorLogs: [],
+    userExtras: {},
   };
+}
+
+function ensureCommunityChannels(channels: Record<string, Channel>): void {
+  const hqId = "srv-operon-hq";
+  const now = Date.now();
+  const desired: Array<{ id: string; name: string; topic: string; position: number }> = [
+    { id: "ch-hq-welcome", name: "welcome", topic: "Welcome to OPERON CONNECT under Compiwer AI.", position: 0 },
+    { id: "ch-hq-rules", name: "rules", topic: "Community guidelines, safety standards, and respectful conduct.", position: 1 },
+    { id: "ch-hq-announcements", name: "announcements", topic: "Workspace updates and official Compiwer AI notices.", position: 2 },
+    { id: "ch-hq-general", name: "general", topic: "Open chat for everyone. Type / for commands, polls, and shortcuts.", position: 3 },
+    { id: "ch-hq-gaming", name: "gaming", topic: "Matchmaking, clips, tournaments, and co-op sessions.", position: 4 },
+    { id: "ch-hq-memes", name: "memes", topic: "Humor, community screenshots, and light banter.", position: 5 },
+    { id: "ch-hq-feedback", name: "feedback", topic: "Share product ideas, bug reports, and UX feedback.", position: 6 },
+  ];
+  for (const item of desired) {
+    const existingByName = Object.values(channels).find(
+      (c) => c.serverId === hqId && c.type === "text" && c.name.toLowerCase() === item.name,
+    );
+    if (!existingByName && !channels[item.id]) {
+      channels[item.id] = {
+        id: item.id,
+        serverId: hqId,
+        name: item.name,
+        topic: item.topic,
+        type: "text",
+        category: "Text Channels",
+        bitrateKbps: 384,
+        position: item.position,
+        createdAt: now,
+      };
+    }
+  }
 }
 
 function ensureDirs(): void {
@@ -415,6 +672,7 @@ function loadState(): PersistedState {
   ensureDirs();
   if (!fs.existsSync(STORE_PATH)) {
     const initial = createInitialState();
+    ensureCommunityChannels(initial.channels);
     fs.writeFileSync(STORE_PATH, JSON.stringify(initial, null, 2), "utf8");
     return initial;
   }
@@ -431,20 +689,64 @@ function loadState(): PersistedState {
     for (const [id, s] of Object.entries(rawServers)) {
       servers[id] = hydrateServer(s);
     }
+    const channels =
+      parsed.channels && Object.keys(parsed.channels).length > 0 ? { ...parsed.channels } : { ...initial.channels };
+    ensureCommunityChannels(channels);
     return {
       users,
       localAccounts: parsed.localAccounts ?? {},
       passkeys: parsed.passkeys ?? {},
       servers,
-      channels: parsed.channels && Object.keys(parsed.channels).length > 0 ? parsed.channels : initial.channels,
+      channels,
       dms: parsed.dms ?? {},
       messages: parsed.messages ?? {},
       scheduledMessages: parsed.scheduledMessages ?? {},
       emojis: Array.isArray(parsed.emojis) && parsed.emojis.length > 0 ? parsed.emojis : initial.emojis,
       uploads: parsed.uploads ?? {},
+      ownerClaimHash: typeof parsed.ownerClaimHash === "string" ? parsed.ownerClaimHash : null,
+      friendships: parsed.friendships ?? {},
+      notifications: parsed.notifications ?? {},
+      shopItems:
+        Array.isArray(parsed.shopItems) && parsed.shopItems.length > 0 ? parsed.shopItems : [...DEFAULT_SHOP_ITEMS],
+      quests: Array.isArray(parsed.quests) && parsed.quests.length > 0 ? parsed.quests : [...DEFAULT_QUESTS],
+      moderatorApplications: parsed.moderatorApplications ?? {},
+      reports: parsed.reports ?? {},
+      auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
+      passwordResets: parsed.passwordResets ?? {},
+      emailVerifications: parsed.emailVerifications ?? {},
+      socialPosts: parsed.socialPosts ?? {},
+      savedPostIds: parsed.savedPostIds ?? {},
+      follows: parsed.follows ?? {},
+      lfgListings: parsed.lfgListings ?? {},
+      purchaseHistory: Array.isArray(parsed.purchaseHistory) ? parsed.purchaseHistory : [],
+      dailyClaims: parsed.dailyClaims ?? {},
+      labFeatures:
+        Array.isArray(parsed.labFeatures) && parsed.labFeatures.length > 0
+          ? parsed.labFeatures
+          : initial.labFeatures,
+      labVotes: parsed.labVotes ?? {},
+      labEnrolled: parsed.labEnrolled ?? {},
+      labSuggestions: Array.isArray(parsed.labSuggestions) ? parsed.labSuggestions : [],
+      bugReports: Array.isArray(parsed.bugReports) ? parsed.bugReports : [],
+      supportTickets: parsed.supportTickets ?? {},
+      announcements: Array.isArray(parsed.announcements) ? parsed.announcements : [],
+      platformConfig: parsed.platformConfig
+        ? {
+            maintenanceMode: Boolean(parsed.platformConfig.maintenanceMode),
+            maintenanceMessage: String(parsed.platformConfig.maintenanceMessage || ""),
+            featureFlags: {
+              ...initial.platformConfig.featureFlags,
+              ...(parsed.platformConfig.featureFlags || {}),
+            },
+          }
+        : initial.platformConfig,
+      errorLogs: Array.isArray(parsed.errorLogs) ? parsed.errorLogs : [],
+      userExtras: parsed.userExtras ?? {},
     };
   } catch {
-    return createInitialState();
+    const fallback = createInitialState();
+    ensureCommunityChannels(fallback.channels);
+    return fallback;
   }
 }
 
@@ -564,6 +866,15 @@ function createBaseUser(init: {
     blockedUserIds: [],
     settings: cloneDefaultSettings(),
     authSource: init.authSource,
+    platformRole: "member",
+    emailVerified: init.authSource === "compiwer" && Boolean(init.email),
+    coins: 250,
+    xp: 0,
+    level: 1,
+    ownedShopItemIds: [],
+    questProgress: {},
+    suspended: false,
+    suspendedReason: "",
     createdAt: Date.now(),
   };
 }
@@ -703,19 +1014,35 @@ export function getAllUsers(): UserProfile[] {
   return Object.values(state.users).map(hydrateUser);
 }
 
-// Public-safe projection for other members (strips private email/settings/bookmarks/blocks)
+// Public-safe projection for other members (strips private email/settings/bookmarks/blocks/economy internals)
 export function toPublicMember(u: UserProfile): UserProfile {
   return {
     ...hydrateUser(u),
     email: "",
     bookmarks: [],
     blockedUserIds: [],
+    questProgress: {},
+    ownedShopItemIds: [],
     settings: cloneDefaultSettings(),
   };
 }
 
 const VALID_STATUSES = new Set<PresenceStatus>(["online", "idle", "dnd", "offline"]);
-const VALID_THEMES = new Set<AppTheme>(["obsidian", "midnight", "forest", "dusk", "daylight"]);
+const VALID_THEMES = new Set<AppTheme>([
+  "operon",
+  "obsidian",
+  "midnight",
+  "arctic",
+  "ocean",
+  "crimson",
+  "amoled",
+  "carbon",
+  "frost",
+  "compiwer",
+  "forest",
+  "dusk",
+  "daylight",
+]);
 const VALID_FRAMES = new Set<AvatarFrame>([
   "none",
   "cobalt",
@@ -930,6 +1257,22 @@ export function updateUserProfile(
       if (typeof p["showTyping"] === "boolean") user.settings.privacy.showTyping = p["showTyping"];
       if (typeof p["blurMedia"] === "boolean") user.settings.privacy.blurMedia = p["blurMedia"];
     }
+    if (s["startup"] && typeof s["startup"] === "object") {
+      const st = s["startup"] as Record<string, unknown>;
+      if (typeof st["playAnimation"] === "boolean") user.settings.startup.playAnimation = st["playAnimation"];
+      if (typeof st["playSound"] === "boolean") user.settings.startup.playSound = st["playSound"];
+      if (
+        st["ringtone"] === "signal" ||
+        st["ringtone"] === "warm_bell" ||
+        st["ringtone"] === "minimal_chime" ||
+        st["ringtone"] === "soft_arpeggio"
+      ) {
+        user.settings.startup.ringtone = st["ringtone"] as RingtoneId;
+      }
+      if (typeof st["ringtoneVolume"] === "number" && Number.isFinite(st["ringtoneVolume"])) {
+        user.settings.startup.ringtoneVolume = Math.max(0, Math.min(100, Math.round(st["ringtoneVolume"])));
+      }
+    }
     if (s["keybinds"] && typeof s["keybinds"] === "object") {
       const kb = s["keybinds"] as Record<string, unknown>;
       for (const k of Object.keys(DEFAULT_KEYBINDS) as Array<keyof typeof DEFAULT_KEYBINDS>) {
@@ -942,8 +1285,9 @@ export function updateUserProfile(
   }
 
   state.users[userId] = user;
+  incrementQuestMetricInternal(userId, "profile_updated", 1);
   scheduleSave();
-  return user;
+  return hydrateUser(state.users[userId]);
 }
 
 export function toggleBookmark(userId: string, messageId: string): string[] | null {
@@ -1600,6 +1944,9 @@ export function createMessage(input: {
   }
 
   state.messages[msg.id] = msg;
+  if (!input.authorOverride && state.users[input.authorId]) {
+    incrementQuestMetricInternal(input.authorId, "messages_sent", 1);
+  }
   scheduleSave();
   return msg;
 }
@@ -1928,3 +2275,726 @@ export function getUploadMeta(uploadId: string) {
 export function isValidUploadId(value: string): boolean {
   return /^upl-[a-f0-9]{16}$/.test(value);
 }
+
+// ================================================================ V2 Evolution Features
+
+function safeTimingEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
+}
+
+function sha256HexLocal(value: string): string {
+  return crypto.createHash("sha256").update(value, "utf8").digest("hex");
+}
+
+// ---------------------------------------------------------------- Audit Logs
+export function logAudit(input: {
+  actorId: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  summary: string;
+}): AuditLogEntry {
+  const entry: AuditLogEntry = {
+    id: makeId("aud"),
+    actorId: input.actorId,
+    action: input.action.slice(0, 64),
+    targetType: input.targetType.slice(0, 32),
+    targetId: input.targetId.slice(0, 80),
+    summary: input.summary.slice(0, 240),
+    createdAt: Date.now(),
+  };
+  state.auditLogs.unshift(entry);
+  if (state.auditLogs.length > 300) state.auditLogs.length = 300;
+  scheduleSave();
+  return entry;
+}
+
+export function getAuditLogs(limit = 100): AuditLogEntry[] {
+  return state.auditLogs.slice(0, Math.max(1, Math.min(200, limit)));
+}
+
+// ---------------------------------------------------------------- Owner & Staff
+export function isStaffRole(role: PlatformRole): boolean {
+  return role === "moderator" || role === "admin" || role === "owner";
+}
+
+export function hasClaimedOwner(): boolean {
+  return Boolean(state.ownerClaimHash) || Object.values(state.users).some((u) => u.platformRole === "owner");
+}
+
+export function verifyOwnerCode(rawCode: string): boolean {
+  const code = rawCode.trim();
+  if (!code) return false;
+  const envCode = (process.env["OWNER_ACCESS_CODE"] || "").trim();
+  if (envCode.length >= 6) {
+    return safeTimingEqual(sha256HexLocal(code), sha256HexLocal(envCode));
+  }
+  if (state.ownerClaimHash) {
+    const [salt, storedHash] = state.ownerClaimHash.split(":");
+    if (salt && storedHash) return verifyPassword(code, salt, storedHash);
+  }
+  return false;
+}
+
+export function claimOrVerifyOwner(
+  userId: string,
+  accessCode: string,
+): { ok: true; user: UserProfile; claimed: boolean } | { ok: false; error: string } {
+  const user = getUser(userId);
+  if (!user) return { ok: false, error: "User not found." };
+  const code = accessCode.trim();
+  if (code.length < 6) {
+    return { ok: false, error: "Owner access code must be at least 6 characters." };
+  }
+
+  const envCode = (process.env["OWNER_ACCESS_CODE"] || "").trim();
+  if (envCode.length >= 6) {
+    if (!safeTimingEqual(sha256HexLocal(code), sha256HexLocal(envCode))) {
+      return { ok: false, error: "Invalid owner access code." };
+    }
+    user.platformRole = "owner";
+    if (!user.badges.some((b) => b.id === "badge-owner")) {
+      user.badges.unshift({ id: "badge-owner", label: "OWNER", symbol: "♛", color: "#e0a63b" });
+    }
+    state.users[userId] = user;
+    logAudit({
+      actorId: userId,
+      action: "owner.authenticated",
+      targetType: "user",
+      targetId: userId,
+      summary: `${user.displayName} authenticated as platform Owner.`,
+    });
+    scheduleSave();
+    return { ok: true, user: hydrateUser(user), claimed: false };
+  }
+
+  if (state.ownerClaimHash) {
+    if (!verifyOwnerCode(code)) {
+      return { ok: false, error: "Invalid owner access code." };
+    }
+    user.platformRole = "owner";
+    if (!user.badges.some((b) => b.id === "badge-owner")) {
+      user.badges.unshift({ id: "badge-owner", label: "OWNER", symbol: "♛", color: "#e0a63b" });
+    }
+    state.users[userId] = user;
+    logAudit({
+      actorId: userId,
+      action: "owner.authenticated",
+      targetType: "user",
+      targetId: userId,
+      summary: `${user.displayName} verified owner access.`,
+    });
+    scheduleSave();
+    return { ok: true, user: hydrateUser(user), claimed: false };
+  }
+
+  // First-run atomic owner claim (when OWNER_ACCESS_CODE is not set in env)
+  const { salt, hash } = hashPassword(code);
+  state.ownerClaimHash = `${salt}:${hash}`;
+  user.platformRole = "owner";
+  if (!user.badges.some((b) => b.id === "badge-owner")) {
+    user.badges.unshift({ id: "badge-owner", label: "OWNER", symbol: "♛", color: "#e0a63b" });
+  }
+  state.users[userId] = user;
+  logAudit({
+    actorId: userId,
+    action: "owner.claimed",
+    targetType: "user",
+    targetId: userId,
+    summary: `${user.displayName} claimed initial platform Owner access.`,
+  });
+  scheduleSave();
+  return { ok: true, user: hydrateUser(user), claimed: true };
+}
+
+export function setPlatformRole(
+  actorId: string,
+  targetUserId: string,
+  nextRole: PlatformRole,
+): { ok: true; user: UserProfile } | { ok: false; error: string } {
+  const actor = getUser(actorId);
+  const target = getUser(targetUserId);
+  if (!actor || actor.platformRole !== "owner") {
+    return { ok: false, error: "Only the platform Owner can change staff roles." };
+  }
+  if (!target) return { ok: false, error: "User not found." };
+  if (targetUserId === actorId && nextRole !== "owner") {
+    return { ok: false, error: "You cannot demote yourself from Owner." };
+  }
+  if (nextRole === "owner") {
+    return { ok: false, error: "Owner role cannot be assigned through staff management." };
+  }
+  target.platformRole = nextRole;
+  target.badges = target.badges.filter((b) => b.id !== "badge-mod" && b.id !== "badge-admin");
+  if (nextRole === "admin") {
+    target.badges.unshift({ id: "badge-admin", label: "ADMIN", symbol: "🛡", color: "#5b73e8" });
+  } else if (nextRole === "moderator") {
+    target.badges.unshift({ id: "badge-mod", label: "MOD", symbol: "✦", color: "#3ea37f" });
+  }
+  state.users[targetUserId] = target;
+  logAudit({
+    actorId,
+    action: "role.updated",
+    targetType: "user",
+    targetId: targetUserId,
+    summary: `Set ${target.displayName}'s role to ${nextRole}.`,
+  });
+  createNotification({
+    userId: targetUserId,
+    kind: "staff",
+    title: "Role updated",
+    body: `Your platform role is now ${nextRole.toUpperCase()}.`,
+  });
+  scheduleSave();
+  return { ok: true, user: hydrateUser(target) };
+}
+
+export function setUserSuspended(
+  actorId: string,
+  targetUserId: string,
+  suspended: boolean,
+  reason = "",
+): { ok: true; user: UserProfile } | { ok: false; error: string } {
+  const actor = getUser(actorId);
+  const target = getUser(targetUserId);
+  if (!actor || (actor.platformRole !== "owner" && actor.platformRole !== "admin")) {
+    return { ok: false, error: "Owner or Admin permission required." };
+  }
+  if (!target) return { ok: false, error: "User not found." };
+  if (target.platformRole === "owner") {
+    return { ok: false, error: "Cannot suspend the platform Owner." };
+  }
+  target.suspended = suspended;
+  target.suspendedReason = suspended ? reason.trim().slice(0, 200) : "";
+  state.users[targetUserId] = target;
+  logAudit({
+    actorId,
+    action: suspended ? "user.suspended" : "user.unsuspended",
+    targetType: "user",
+    targetId: targetUserId,
+    summary: `${suspended ? "Suspended" : "Restored"} ${target.displayName}${reason ? `: ${reason.slice(0, 80)}` : "."}`,
+  });
+  scheduleSave();
+  return { ok: true, user: hydrateUser(target) };
+}
+
+// ---------------------------------------------------------------- Verification & Recovery (Local Accounts)
+export function createEmailVerification(userId: string): { code: string; expiresAt: number } | null {
+  const user = state.users[userId];
+  if (!user) return null;
+  const code = String(crypto.randomInt(100000, 999999));
+  const expiresAt = Date.now() + 15 * 60 * 1000;
+  state.emailVerifications[userId] = { userId, codeHash: sha256HexLocal(code), expiresAt };
+  scheduleSave();
+  return { code, expiresAt };
+}
+
+export function verifyEmailWithCode(userId: string, rawCode: string): boolean {
+  const entry = state.emailVerifications[userId];
+  if (!entry || entry.expiresAt <= Date.now()) {
+    delete state.emailVerifications[userId];
+    return false;
+  }
+  if (!safeTimingEqual(entry.codeHash, sha256HexLocal(rawCode.trim()))) return false;
+  delete state.emailVerifications[userId];
+  if (state.users[userId]) {
+    state.users[userId].emailVerified = true;
+    scheduleSave();
+  }
+  return true;
+}
+
+export function createPasswordResetRequest(username: string): { ok: true; expiresAt: number } {
+  const normalized = username.trim().toLowerCase();
+  const record = state.localAccounts[normalized];
+  const expiresAt = Date.now() + 15 * 60 * 1000;
+  if (record) {
+    const code = crypto.randomBytes(4).toString("hex").toUpperCase();
+    state.passwordResets[normalized] = {
+      userId: record.userId,
+      codeHash: sha256HexLocal(code),
+      expiresAt,
+    };
+    scheduleSave();
+  }
+  // Always return ok to avoid account enumeration
+  return { ok: true, expiresAt };
+}
+
+export function resetLocalPassword(
+  username: string,
+  code: string,
+  newPassword: string,
+): { ok: true } | { ok: false; error: string } {
+  const normalized = username.trim().toLowerCase();
+  if (newPassword.length < 8 || newPassword.length > 128) {
+    return { ok: false, error: "New password must be at least 8 characters." };
+  }
+  const entry = state.passwordResets[normalized];
+  if (!entry || entry.expiresAt <= Date.now()) {
+    delete state.passwordResets[normalized];
+    return { ok: false, error: "Recovery code is invalid or expired." };
+  }
+  if (!safeTimingEqual(entry.codeHash, sha256HexLocal(code.trim().toUpperCase()))) {
+    return { ok: false, error: "Recovery code is invalid or expired." };
+  }
+  const account = state.localAccounts[normalized];
+  if (!account) return { ok: false, error: "Account not found." };
+  const { salt, hash } = hashPassword(newPassword);
+  account.salt = salt;
+  account.passwordHash = hash;
+  delete state.passwordResets[normalized];
+  scheduleSave();
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------- Notifications
+export function createNotification(input: {
+  userId: string;
+  kind: NotificationKind;
+  title: string;
+  body: string;
+  linkChannelId?: string | null;
+  linkServerId?: string | null;
+}): NotificationItem {
+  const item: NotificationItem = {
+    id: makeId("ntf"),
+    userId: input.userId,
+    kind: input.kind,
+    title: input.title.slice(0, 80),
+    body: input.body.slice(0, 240),
+    linkChannelId: input.linkChannelId ?? null,
+    linkServerId: input.linkServerId ?? null,
+    read: false,
+    createdAt: Date.now(),
+  };
+  state.notifications[item.id] = item;
+  const userNotifs = Object.values(state.notifications)
+    .filter((n) => n.userId === input.userId)
+    .sort((a, b) => b.createdAt - a.createdAt);
+  if (userNotifs.length > 80) {
+    for (const stale of userNotifs.slice(80)) delete state.notifications[stale.id];
+  }
+  scheduleSave();
+  return item;
+}
+
+export function getUserNotifications(userId: string): NotificationItem[] {
+  return Object.values(state.notifications)
+    .filter((n) => n.userId === userId)
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .slice(0, 60);
+}
+
+export function markNotificationRead(userId: string, notificationId: string): boolean {
+  const n = state.notifications[notificationId];
+  if (!n || n.userId !== userId) return false;
+  n.read = true;
+  scheduleSave();
+  return true;
+}
+
+export function markAllNotificationsRead(userId: string): number {
+  let count = 0;
+  for (const n of Object.values(state.notifications)) {
+    if (n.userId === userId && !n.read) {
+      n.read = true;
+      count += 1;
+    }
+  }
+  if (count > 0) scheduleSave();
+  return count;
+}
+
+export function clearUserNotifications(userId: string): void {
+  for (const [id, n] of Object.entries(state.notifications)) {
+    if (n.userId === userId) delete state.notifications[id];
+  }
+  scheduleSave();
+}
+
+// ---------------------------------------------------------------- Friends & Group DMs
+export function listUserFriends(userId: string): FriendEntry[] {
+  return Object.values(state.friendships)
+    .filter((f) => f.requesterId === userId || f.recipientId === userId)
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+export function sendFriendRequest(
+  requesterId: string,
+  targetUserId: string,
+): { ok: true; friendship: FriendEntry; notification: NotificationItem } | { ok: false; error: string } {
+  const requester = getUser(requesterId);
+  const target = getUser(targetUserId);
+  if (!requester || !target || requesterId === targetUserId) {
+    return { ok: false, error: "Member not found." };
+  }
+  if (target.blockedUserIds.includes(requesterId) || requester.blockedUserIds.includes(targetUserId)) {
+    return { ok: false, error: "Cannot send a friend request to a blocked user." };
+  }
+  const existing = Object.values(state.friendships).find(
+    (f) =>
+      (f.requesterId === requesterId && f.recipientId === targetUserId) ||
+      (f.requesterId === targetUserId && f.recipientId === requesterId),
+  );
+  if (existing) {
+    if (existing.status === "accepted") return { ok: false, error: "You are already friends." };
+    if (existing.status === "pending") return { ok: false, error: "A friend request is already pending." };
+    existing.requesterId = requesterId;
+    existing.recipientId = targetUserId;
+    existing.status = "pending";
+    existing.updatedAt = Date.now();
+    const notification = createNotification({
+      userId: targetUserId,
+      kind: "friend_request",
+      title: "New friend request",
+      body: `${requester.displayName} (@${requester.username}) wants to connect.`,
+    });
+    incrementQuestMetricInternal(requesterId, "friends_or_dm", 1);
+    scheduleSave();
+    return { ok: true, friendship: existing, notification };
+  }
+
+  const now = Date.now();
+  const friendship: FriendEntry = {
+    id: makeId("frd"),
+    requesterId,
+    recipientId: targetUserId,
+    status: "pending",
+    createdAt: now,
+    updatedAt: now,
+  };
+  state.friendships[friendship.id] = friendship;
+  const notification = createNotification({
+    userId: targetUserId,
+    kind: "friend_request",
+    title: "New friend request",
+    body: `${requester.displayName} (@${requester.username}) wants to connect.`,
+  });
+  incrementQuestMetricInternal(requesterId, "friends_or_dm", 1);
+  scheduleSave();
+  return { ok: true, friendship, notification };
+}
+
+export function respondFriendRequest(
+  userId: string,
+  friendshipId: string,
+  action: "accept" | "decline",
+): { ok: true; friendship: FriendEntry; notification: NotificationItem | null } | { ok: false; error: string } {
+  const f = state.friendships[friendshipId];
+  if (!f || f.recipientId !== userId || f.status !== "pending") {
+    return { ok: false, error: "Friend request not found." };
+  }
+  f.status = action === "accept" ? "accepted" : "declined";
+  f.updatedAt = Date.now();
+  let notification: NotificationItem | null = null;
+  if (action === "accept") {
+    const me = getUser(userId);
+    notification = createNotification({
+      userId: f.requesterId,
+      kind: "friend_accept",
+      title: "Friend request accepted",
+      body: `${me?.displayName || "A member"} accepted your friend request.`,
+    });
+    incrementQuestMetricInternal(userId, "friends_or_dm", 1);
+  }
+  scheduleSave();
+  return { ok: true, friendship: f, notification };
+}
+
+export function removeFriendship(userId: string, friendshipId: string): FriendEntry | null {
+  const f = state.friendships[friendshipId];
+  if (!f || (f.requesterId !== userId && f.recipientId !== userId)) return null;
+  delete state.friendships[friendshipId];
+  scheduleSave();
+  return f;
+}
+
+export function createGroupDm(
+  ownerId: string,
+  participantIds: string[],
+  name: string,
+): { ok: true; dm: DirectMessageChannel } | { ok: false; error: string } {
+  const me = getUser(ownerId);
+  if (!me) return { ok: false, error: "Sign in required." };
+  const unique = Array.from(new Set([ownerId, ...participantIds.filter((id) => Boolean(state.users[id]))]));
+  if (unique.length < 3) {
+    return { ok: false, error: "Select at least two other members to create a group message." };
+  }
+  if (unique.length > 12) {
+    return { ok: false, error: "Group messages support up to 12 participants." };
+  }
+  const cleanName = name.trim().slice(0, 48) || "Group Chat";
+  const dm: DirectMessageChannel = {
+    id: makeId("grp"),
+    participantIds: unique,
+    name: cleanName,
+    isGroup: true,
+    ownerId,
+    createdAt: Date.now(),
+  };
+  state.dms[dm.id] = dm;
+  incrementQuestMetricInternal(ownerId, "friends_or_dm", 1);
+  scheduleSave();
+  return { ok: true, dm };
+}
+
+// ---------------------------------------------------------------- Shop & Quests
+function incrementQuestMetricInternal(userId: string, metric: QuestMetric, amount: number): void {
+  const user = state.users[userId];
+  if (!user) return;
+  if (!user.questProgress || typeof user.questProgress !== "object") user.questProgress = {};
+  for (const q of state.quests) {
+    if (q.metric !== metric) continue;
+    const cur = user.questProgress[q.id] ?? { progress: 0, claimed: false, claimedAt: null };
+    if (cur.claimed) continue;
+    cur.progress = Math.min(q.target, cur.progress + amount);
+    user.questProgress[q.id] = cur;
+  }
+}
+
+export function recordQuestEvent(userId: string, metric: QuestMetric): void {
+  incrementQuestMetricInternal(userId, metric, 1);
+  scheduleSave();
+}
+
+export function claimQuestReward(
+  userId: string,
+  questId: string,
+): { ok: true; user: UserProfile; quest: QuestDef; notification: NotificationItem } | { ok: false; error: string } {
+  const existing = state.users[userId];
+  if (!existing) return { ok: false, error: "User not found." };
+  const quest = state.quests.find((q) => q.id === questId);
+  if (!quest) return { ok: false, error: "Quest not found." };
+  const user = hydrateUser(existing);
+  const progress = user.questProgress[questId] ?? { progress: 0, claimed: false, claimedAt: null };
+  if (progress.claimed) return { ok: false, error: "Reward already claimed." };
+  if (progress.progress < quest.target) {
+    return { ok: false, error: `Complete ${quest.target - progress.progress} more step(s) to claim.` };
+  }
+  progress.claimed = true;
+  progress.claimedAt = Date.now();
+  user.questProgress[questId] = progress;
+  user.xp += quest.rewardXp;
+  user.level = computeLevel(user.xp);
+  user.coins += quest.rewardCoins;
+  state.users[userId] = user;
+  const notification = createNotification({
+    userId,
+    kind: "quest",
+    title: `Quest completed: ${quest.title}`,
+    body: `Earned +${quest.rewardXp} XP and +${quest.rewardCoins} coins.`,
+  });
+  scheduleSave();
+  return { ok: true, user: hydrateUser(user), quest, notification };
+}
+
+export function purchaseShopItem(
+  userId: string,
+  itemId: string,
+): { ok: true; user: UserProfile; item: ShopItem; notification: NotificationItem } | { ok: false; error: string } {
+  const existing = state.users[userId];
+  if (!existing) return { ok: false, error: "User not found." };
+  const item = state.shopItems.find((i) => i.id === itemId && i.available);
+  if (!item) return { ok: false, error: "Item not found in OPERON Shop." };
+  const user = hydrateUser(existing);
+  if (user.ownedShopItemIds.includes(item.id)) {
+    return { ok: false, error: "You already own this cosmetic." };
+  }
+  if (user.coins < item.priceCoins) {
+    return { ok: false, error: `Not enough coins. You need ${item.priceCoins - user.coins} more.` };
+  }
+  user.coins -= item.priceCoins;
+  user.ownedShopItemIds.push(item.id);
+  // Auto-equip newly bought cosmetic
+  if (item.category === "banner") user.banner = item.previewValue;
+  if (item.category === "effect") user.profileEffect = item.previewValue as ProfileEffect;
+  if (item.category === "frame") user.avatarFrame = item.previewValue as AvatarFrame;
+  state.users[userId] = user;
+  const notification = createNotification({
+    userId,
+    kind: "shop",
+    title: `Purchased ${item.name}`,
+    body: `Equipped automatically. ${user.coins} coins remaining.`,
+  });
+  scheduleSave();
+  return { ok: true, user: hydrateUser(user), item, notification };
+}
+
+export function equipShopItem(
+  userId: string,
+  itemId: string,
+): { ok: true; user: UserProfile } | { ok: false; error: string } {
+  const existing = state.users[userId];
+  if (!existing) return { ok: false, error: "User not found." };
+  const item = state.shopItems.find((i) => i.id === itemId);
+  if (!item) return { ok: false, error: "Item not found." };
+  const user = hydrateUser(existing);
+  if (!user.ownedShopItemIds.includes(item.id)) {
+    return { ok: false, error: "Purchase this item before equipping it." };
+  }
+  if (item.category === "banner") user.banner = item.previewValue;
+  if (item.category === "effect") user.profileEffect = item.previewValue as ProfileEffect;
+  if (item.category === "frame") user.avatarFrame = item.previewValue as AvatarFrame;
+  state.users[userId] = user;
+  scheduleSave();
+  return { ok: true, user: hydrateUser(user) };
+}
+
+// ---------------------------------------------------------------- Moderator Applications & Reports
+export function submitModeratorApplication(
+  userId: string,
+  input: { motivation: string; experience: string; availability: string },
+): { ok: true; application: ModeratorApplication } | { ok: false; error: string } {
+  const user = getUser(userId);
+  if (!user) return { ok: false, error: "User not found." };
+  const existingPending = Object.values(state.moderatorApplications).find(
+    (a) => a.userId === userId && a.status === "pending",
+  );
+  if (existingPending) {
+    return { ok: false, error: "You already have a pending moderator application." };
+  }
+  const motivation = input.motivation.trim().slice(0, 800);
+  const experience = input.experience.trim().slice(0, 800);
+  const availability = input.availability.trim().slice(0, 200);
+  if (motivation.length < 15) {
+    return { ok: false, error: "Please write at least 15 characters about why you want to moderate." };
+  }
+  const application: ModeratorApplication = {
+    id: makeId("app"),
+    userId,
+    motivation,
+    experience,
+    availability,
+    status: "pending",
+    reviewerId: null,
+    reviewNote: "",
+    createdAt: Date.now(),
+    reviewedAt: null,
+  };
+  state.moderatorApplications[application.id] = application;
+  scheduleSave();
+  return { ok: true, application };
+}
+
+export function listModeratorApplications(userId?: string): ModeratorApplication[] {
+  return Object.values(state.moderatorApplications)
+    .filter((a) => (!userId ? true : a.userId === userId))
+    .sort((a, b) => b.createdAt - a.createdAt);
+}
+
+export function reviewModeratorApplication(
+  actorId: string,
+  applicationId: string,
+  decision: "approved" | "rejected",
+  reviewNote = "",
+): { ok: true; application: ModeratorApplication; promotedUser?: UserProfile } | { ok: false; error: string } {
+  const actor = getUser(actorId);
+  if (!actor || actor.platformRole !== "owner") {
+    return { ok: false, error: "Only the platform Owner can review moderator applications." };
+  }
+  const app = state.moderatorApplications[applicationId];
+  if (!app || app.status !== "pending") {
+    return { ok: false, error: "Application not found or already reviewed." };
+  }
+  app.status = decision;
+  app.reviewerId = actorId;
+  app.reviewNote = reviewNote.trim().slice(0, 300);
+  app.reviewedAt = Date.now();
+  let promotedUser: UserProfile | undefined;
+  if (decision === "approved") {
+    const res = setPlatformRole(actorId, app.userId, "moderator");
+    if (res.ok) promotedUser = res.user;
+  } else {
+    createNotification({
+      userId: app.userId,
+      kind: "staff",
+      title: "Moderator application update",
+      body: app.reviewNote || "Your moderator application was not approved at this time.",
+    });
+  }
+  logAudit({
+    actorId,
+    action: `application.${decision}`,
+    targetType: "application",
+    targetId: applicationId,
+    summary: `${decision === "approved" ? "Approved" : "Rejected"} moderator application ${applicationId}.`,
+  });
+  scheduleSave();
+  return { ok: true, application: app, promotedUser };
+}
+
+export function submitReport(
+  reporterId: string,
+  input: {
+    targetType: ReportTargetType;
+    targetId: string;
+    targetUserId?: string | null;
+    channelId?: string | null;
+    reason: string;
+    details?: string;
+  },
+): { ok: true; report: ReportRecord } | { ok: false; error: string } {
+  const reason = input.reason.trim().slice(0, 120);
+  if (!reason) return { ok: false, error: "Please provide a reason for this report." };
+  const report: ReportRecord = {
+    id: makeId("rpt"),
+    reporterId,
+    targetType: input.targetType === "message" ? "message" : "user",
+    targetId: input.targetId.slice(0, 100),
+    targetUserId: input.targetUserId ?? null,
+    channelId: input.channelId ?? null,
+    reason,
+    details: (input.details || "").trim().slice(0, 600),
+    status: "open",
+    reviewerId: null,
+    resolutionNote: "",
+    createdAt: Date.now(),
+    resolvedAt: null,
+  };
+  state.reports[report.id] = report;
+  scheduleSave();
+  return { ok: true, report };
+}
+
+export function listReports(): ReportRecord[] {
+  return Object.values(state.reports).sort((a, b) => b.createdAt - a.createdAt);
+}
+
+export function resolveReport(
+  actorId: string,
+  reportId: string,
+  status: "resolved" | "dismissed",
+  resolutionNote = "",
+): { ok: true; report: ReportRecord } | { ok: false; error: string } {
+  const actor = getUser(actorId);
+  if (!actor || !isStaffRole(actor.platformRole)) {
+    return { ok: false, error: "Staff permissions required." };
+  }
+  const report = state.reports[reportId];
+  if (!report) return { ok: false, error: "Report not found." };
+  report.status = status;
+  report.reviewerId = actorId;
+  report.resolutionNote = resolutionNote.trim().slice(0, 300);
+  report.resolvedAt = Date.now();
+  logAudit({
+    actorId,
+    action: `report.${status}`,
+    targetType: "report",
+    targetId: reportId,
+    summary: `${status === "resolved" ? "Resolved" : "Dismissed"} report (${report.reason}).`,
+  });
+  scheduleSave();
+  return { ok: true, report };
+}
+
+export function getInternalState(): PersistedState {
+  return state;
+}
+
+export function triggerPersist(): void {
+  scheduleSave();
+}
+

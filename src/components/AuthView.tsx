@@ -1,5 +1,14 @@
 import { useState, type FormEvent } from "react";
-import { ArrowUpRight, Fingerprint, KeyRound, Loader2, LogIn, UserPlus, X } from "lucide-react";
+import {
+  ArrowUpRight,
+  CheckCircle2,
+  Fingerprint,
+  KeyRound,
+  Loader2,
+  LogIn,
+  UserPlus,
+  X,
+} from "lucide-react";
 import operonIcon from "../assets/images/server_operon_icon_1797713048720.jpg";
 import { isWebAuthnSupported, loginWithPasskeyFlow } from "../lib/webauthn.ts";
 import type { PendingLogin } from "../types.ts";
@@ -17,7 +26,6 @@ interface AuthViewProps {
   onCancelLogin: () => void;
   onRetryCheck: () => void;
   onAuthenticated: () => void;
-  directFallback?: boolean;
 }
 
 type AuthTab = "compiwer" | "local" | "passkey";
@@ -66,13 +74,17 @@ export function AuthView({
   onCancelLogin,
   onRetryCheck,
   onAuthenticated,
-  directFallback = false,
 }: AuthViewProps) {
   const [tab, setTab] = useState<AuthTab>("compiwer");
-  const [localMode, setLocalMode] = useState<"login" | "register">("login");
+  const [localMode, setLocalMode] = useState<"login" | "register" | "recover">("login");
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
+  const [resetCode, setResetCode] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [resetRequested, setResetRequested] = useState(false);
+  const [resetInfo, setResetInfo] = useState<string | null>(null);
+  const [previewResetCode, setPreviewResetCode] = useState<string | null>(null);
   const [localBusy, setLocalBusy] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [passkeyBusy, setPasskeyBusy] = useState(false);
@@ -86,8 +98,58 @@ export function AuthView({
   const submitLocal = async (e: FormEvent) => {
     e.preventDefault();
     setLocalError(null);
+    setResetInfo(null);
     setLocalBusy(true);
     try {
+      if (localMode === "recover") {
+        if (!resetRequested) {
+          const resp = await fetch("/api/auth/recovery/request", {
+            method: "POST",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ username: username.trim() }),
+          });
+          const data = (await resp.json().catch(() => ({}))) as {
+            error?: string;
+            message?: string;
+            previewCode?: string;
+          };
+          if (!resp.ok) {
+            setLocalError(data.error || "Could not request password reset.");
+            return;
+          }
+          setResetRequested(true);
+          setResetInfo(
+            data.message || "If the account exists, a 6-digit recovery code has been issued.",
+          );
+          if (data.previewCode) setPreviewResetCode(data.previewCode);
+          return;
+        }
+        const resp = await fetch("/api/auth/recovery/reset", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            username: username.trim(),
+            code: resetCode.trim(),
+            newPassword,
+          }),
+        });
+        const data = (await resp.json().catch(() => ({}))) as { error?: string };
+        if (!resp.ok) {
+          setLocalError(data.error || "Password reset failed.");
+          return;
+        }
+        setResetRequested(false);
+        setResetCode("");
+        setNewPassword("");
+        setPreviewResetCode(null);
+        setPassword("");
+        setLocalMode("login");
+        setResetInfo("Password updated. You can sign in now.");
+        return;
+      }
+
       const endpoint = localMode === "register" ? "/api/auth/local/register" : "/api/auth/local/login";
       const resp = await fetch(endpoint, {
         method: "POST",
@@ -124,8 +186,7 @@ export function AuthView({
     onAuthenticated();
   };
 
-  const activeTab: AuthTab = directFallback ? "compiwer" : tab;
-  const shownError = activeTab === "local" ? localError : activeTab === "passkey" ? passkeyError : error;
+  const shownError = tab === "local" ? localError : tab === "passkey" ? passkeyError : error;
 
   return (
     <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#0d0f14] px-5 py-10">
@@ -154,7 +215,7 @@ export function AuthView({
           </p>
         </div>
 
-        {!pendingLogin && !directFallback && (
+        {!pendingLogin && (
           <div className="mb-5 grid grid-cols-3 rounded-xl border border-[#232834] bg-[#0f1218] p-1 text-xs font-medium">
             {(
               [
@@ -229,7 +290,7 @@ export function AuthView({
               <span>Cancel</span>
             </button>
           </div>
-        ) : activeTab === "compiwer" ? (
+        ) : tab === "compiwer" ? (
           <div className="space-y-3">
             <button
               type="button"
@@ -289,23 +350,44 @@ export function AuthView({
               </div>
             )}
           </div>
-        ) : activeTab === "local" ? (
+        ) : tab === "local" ? (
           <form onSubmit={(e) => void submitLocal(e)} className="space-y-3">
             <div className="flex items-center justify-between text-xs">
               <span className="font-medium text-[#d3d9e6]">
-                {localMode === "register" ? "Create a local account" : "Sign in with username"}
+                {localMode === "register"
+                  ? "Create a local account"
+                  : localMode === "recover"
+                    ? "Password recovery"
+                    : "Sign in with username"}
               </span>
               <button
                 type="button"
                 onClick={() => {
-                  setLocalMode((m) => (m === "login" ? "register" : "login"));
+                  setLocalMode((m) => (m === "register" ? "login" : m === "recover" ? "login" : "register"));
                   setLocalError(null);
+                  setResetInfo(null);
+                  setResetRequested(false);
+                  setPreviewResetCode(null);
                 }}
                 className="font-medium text-[#8ba0ff] hover:underline"
               >
-                {localMode === "register" ? "Have an account?" : "Need an account?"}
+                {localMode === "login" ? "Need an account?" : "Back to sign in"}
               </button>
             </div>
+
+            {resetInfo && (
+              <div className="flex items-start gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2.5 text-xs text-emerald-200">
+                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <div>
+                  <p>{resetInfo}</p>
+                  {previewResetCode && (
+                    <p className="mt-1 font-mono text-[11px] text-emerald-100">
+                      Local preview code: <strong>{previewResetCode}</strong>
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
 
             <input
               value={username}
@@ -328,16 +410,42 @@ export function AuthView({
               />
             )}
 
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder={localMode === "register" ? "Password (min 8 characters)" : "Password"}
-              autoComplete={localMode === "register" ? "new-password" : "current-password"}
-              required
-              minLength={localMode === "register" ? 8 : 1}
-              className="w-full rounded-xl border border-[#262c3a] bg-[#0f1218] px-3.5 py-2.5 text-sm text-[#f1f3f8] placeholder:text-[#667085] focus:border-[#5b73e8] focus:outline-none"
-            />
+            {localMode === "recover" ? (
+              resetRequested && (
+                <>
+                  <input
+                    value={resetCode}
+                    onChange={(e) => setResetCode(e.target.value)}
+                    placeholder="6-digit recovery code"
+                    required
+                    minLength={6}
+                    maxLength={8}
+                    className="w-full rounded-xl border border-[#262c3a] bg-[#0f1218] px-3.5 py-2.5 font-mono text-sm tracking-widest text-[#f1f3f8] placeholder:font-sans placeholder:tracking-normal placeholder:text-[#667085] focus:border-[#5b73e8] focus:outline-none"
+                  />
+                  <input
+                    type="password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="New password (min 8 characters)"
+                    autoComplete="new-password"
+                    required
+                    minLength={8}
+                    className="w-full rounded-xl border border-[#262c3a] bg-[#0f1218] px-3.5 py-2.5 text-sm text-[#f1f3f8] placeholder:text-[#667085] focus:border-[#5b73e8] focus:outline-none"
+                  />
+                </>
+              )
+            ) : (
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder={localMode === "register" ? "Password (min 8 characters)" : "Password"}
+                autoComplete={localMode === "register" ? "new-password" : "current-password"}
+                required
+                minLength={localMode === "register" ? 8 : 1}
+                className="w-full rounded-xl border border-[#262c3a] bg-[#0f1218] px-3.5 py-2.5 text-sm text-[#f1f3f8] placeholder:text-[#667085] focus:border-[#5b73e8] focus:outline-none"
+              />
+            )}
 
             <button
               type="submit"
@@ -351,10 +459,37 @@ export function AuthView({
               ) : (
                 <KeyRound className="h-4 w-4" />
               )}
-              <span>{localMode === "register" ? "Create Account & Enter" : "Sign In"}</span>
+              <span>
+                {localMode === "register"
+                  ? "Create Account & Enter"
+                  : localMode === "recover"
+                    ? resetRequested
+                      ? "Reset Password"
+                      : "Send Recovery Code"
+                    : "Sign In"}
+              </span>
             </button>
+
+            {localMode === "login" && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLocalMode("recover");
+                    setLocalError(null);
+                    setResetInfo(null);
+                    setResetRequested(false);
+                    setPreviewResetCode(null);
+                  }}
+                  className="text-xs text-[#8d96a8] hover:text-[#cbd2df] hover:underline"
+                >
+                  Forgot password?
+                </button>
+              </div>
+            )}
+
             <p className="text-[11px] leading-relaxed text-[#7c8599]">
-              Stored on this workspace with salted password hashing. You can add a passkey afterward in Settings.
+              Stored with salted password hashing. You can add a passkey afterward in Settings.
             </p>
           </form>
         ) : (
@@ -385,11 +520,21 @@ export function AuthView({
           </div>
         )}
 
-        <p className="mt-6 text-center text-xs text-[#697284]">
-          Powered by <span className="font-medium text-[#98a2b5]">{hostLabel}</span>
-          {" · "}
-          <span>Local & Passkey ready</span>
-        </p>
+        <div className="mt-6 space-y-1 text-center text-xs text-[#697284]">
+          <p>
+            <span className="font-medium text-[#98a2b5]">OPERON CONNECT</span>
+          </p>
+          <p className="flex items-center justify-center gap-2 text-[11px]">
+            <a
+              href="https://operonco.netlify.app"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-[#cbd2df] hover:underline"
+            >
+              operonco.netlify.app
+            </a>
+          </p>
+        </div>
       </main>
     </div>
   );

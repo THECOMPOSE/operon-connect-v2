@@ -2,17 +2,18 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root,
+[data-theme="operon"],
 [data-theme="obsidian"] {
-  --bg-rail: #0d0f14;
-  --bg-sidebar: #14171f;
-  --bg-main: #191d26;
-  --bg-surface: #202531;
-  --bg-hover: #252b39;
-  --bg-active: #2a3142;
-  --bg-composer: #222735;
-  --bg-modal: #14171f;
-  --border-subtle: #252a36;
-  --border-strong: #32394a;
+  --bg-rail: #0b0d12;
+  --bg-sidebar: #11141c;
+  --bg-main: #161a23;
+  --bg-surface: #1c212c;
+  --bg-hover: #222836;
+  --bg-active: #272f40;
+  --bg-composer: #1d222e;
+  --bg-modal: #11141c;
+  --border-subtle: #222834;
+  --border-strong: #2f3748;
   --ink-primary: #eef1f7;
   --ink-secondary: #adb6c8;
   --ink-muted: #7c8599;
@@ -43,6 +44,139 @@
   --accent: #6382ff;
   --accent-hover: #7a95ff;
   --accent-ink: #ffffff;
+}
+
+[data-theme="arctic"] {
+  --bg-rail: #e8eef4;
+  --bg-sidebar: #f2f6fa;
+  --bg-main: #ffffff;
+  --bg-surface: #f4f7fb;
+  --bg-hover: #e9eff6;
+  --bg-active: #dfe8f2;
+  --bg-composer: #f0f4f9;
+  --bg-modal: #ffffff;
+  --border-subtle: #dce5ef;
+  --border-strong: #c6d3e2;
+  --ink-primary: #101826;
+  --ink-secondary: #43536a;
+  --ink-muted: #697a92;
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-ink: #ffffff;
+}
+
+[data-theme="ocean"] {
+  --bg-rail: #071318;
+  --bg-sidebar: #0b1c24;
+  --bg-main: #0f252f;
+  --bg-surface: #15313e;
+  --bg-hover: #1b3d4d;
+  --bg-active: #21495c;
+  --bg-composer: #14303c;
+  --bg-modal: #0b1c24;
+  --border-subtle: #1c3c4b;
+  --border-strong: #285164;
+  --ink-primary: #eaf5f9;
+  --ink-secondary: #9bc0cf;
+  --ink-muted: #6b93a4;
+  --accent: #14b8a6;
+  --accent-hover: #2dd4bf;
+  --accent-ink: #071318;
+}
+
+[data-theme="crimson"] {
+  --bg-rail: #12090b;
+  --bg-sidebar: #1b0e11;
+  --bg-main: #231216;
+  --bg-surface: #2d181d;
+  --bg-hover: #381e24;
+  --bg-active: #44242b;
+  --bg-composer: #2b171b;
+  --bg-modal: #1b0e11;
+  --border-subtle: #3d2128;
+  --border-strong: #532c35;
+  --ink-primary: #f7ecee;
+  --ink-secondary: #c9adb3;
+  --ink-muted: #9a7880;
+  --accent: #dc2626;
+  --accent-hover: #ef4444;
+  --accent-ink: #ffffff;
+}
+
+[data-theme="amoled"] {
+  --bg-rail: #000000;
+  --bg-sidebar: #050507;
+  --bg-main: #000000;
+  --bg-surface: #0c0d10;
+  --bg-hover: #15171c;
+  --bg-active: #1c1f26;
+  --bg-composer: #0d0e12;
+  --bg-modal: #070709;
+  --border-subtle: #1b1e24;
+  --border-strong: #2a2e38;
+  --ink-primary: #f5f6f8;
+  --ink-secondary: #a8b0bf;
+  --ink-muted: #707887;
+  --accent: #5b73e8;
+  --accent-hover: #6c83f2;
+  --accent-ink: #ffffff;
+}
+
+[data-theme="carbon"] {
+  --bg-rail: #101012;
+  --bg-sidebar: #161619;
+  --bg-main: #1b1b1f;
+  --bg-surface: #232328;
+  --bg-hover: #2a2a30;
+  --bg-active: #32323a;
+  --bg-composer: #222227;
+  --bg-modal: #161619;
+  --border-subtle: #2b2b32;
+  --border-strong: #3b3b44;
+  --ink-primary: #f0f0f2;
+  --ink-secondary: #b0b0ba;
+  --ink-muted: #80808c;
+  --accent: #94a3b8;
+  --accent-hover: #cbd5e1;
+  --accent-ink: #101012;
+}
+
+[data-theme="frost"] {
+  --bg-rail: #e9ecf1;
+  --bg-sidebar: #f3f5f8;
+  --bg-main: #fafbfc;
+  --bg-surface: #ffffff;
+  --bg-hover: #edf0f5;
+  --bg-active: #e2e7ef;
+  --bg-composer: #f1f3f7;
+  --bg-modal: #ffffff;
+  --border-subtle: #dde2ea;
+  --border-strong: #c8d0dc;
+  --ink-primary: #141821;
+  --ink-secondary: #4a5568;
+  --ink-muted: #6f7a8c;
+  --accent: #4c64d8;
+  --accent-hover: #3f56c6;
+  --accent-ink: #ffffff;
+}
+
+[data-theme="compiwer"] {
+  --bg-rail: #090b10;
+  --bg-sidebar: #0e121a;
+  --bg-main: #121722;
+  --bg-surface: #181f2e;
+  --bg-hover: #1f283b;
+  --bg-active: #263148;
+  --bg-composer: #171e2c;
+  --bg-modal: #0e121a;
+  --border-subtle: #222b3e;
+  --border-strong: #313f59;
+  --ink-primary: #f1f4fa;
+  --ink-secondary: #a6b4cf;
+  --ink-muted: #7283a3;
+  --accent: #38bdf8;
+  --accent-hover: #7dd3fc;
+  --accent-ink: #08111b;
 }
 
 [data-theme="forest"] {
@@ -163,6 +297,37 @@
   text-transform: uppercase;
 }
 
+/* Smooth V3 view transitions and loading skeletons */
+@keyframes view-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.view-enter {
+  animation: view-fade-in 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes skeleton-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.85;
+  }
+}
+
+.skeleton-bar {
+  background-color: var(--bg-surface);
+  animation: skeleton-pulse 1.4s ease-in-out infinite;
+}
+
 /* Compositor-only Profile Effects */
 @keyframes effect-aurora {
   0%,
@@ -277,7 +442,6 @@
   }
 }
 
-/* Refined thin scrollbars */
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--border-strong) transparent;

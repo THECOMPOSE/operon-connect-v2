@@ -1,6 +1,6 @@
 import type { Server as HttpServer } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
-import { SESSION_COOKIE_NAME, getSession } from "./compiwerAuth.ts";
+import { SESSION_COOKIE_NAME, getSession, isAllowedRequestOrigin } from "./compiwerAuth.ts";
 import { canAccessChannel, getState, getUser } from "./store.ts";
 import type { VoiceParticipant } from "./types.ts";
 
@@ -106,6 +106,18 @@ export function attachWebSocketServer(server: HttpServer): void {
   wss.on("close", () => clearInterval(heartbeat));
 
   wss.on("connection", (ws, req) => {
+    const forwardedHost =
+      typeof req.headers["x-forwarded-host"] === "string"
+        ? req.headers["x-forwarded-host"]
+        : undefined;
+    if (
+      req.headers.origin &&
+      !isAllowedRequestOrigin(req.headers.origin, forwardedHost, req.headers.host)
+    ) {
+      ws.close(4003, "Forbidden origin");
+      return;
+    }
+
     const cookies = parseCookieHeader(req.headers.cookie);
     const session = getSession(cookies[SESSION_COOKIE_NAME]);
     if (!session || !session.operonUserId || !getUser(session.operonUserId)) {
